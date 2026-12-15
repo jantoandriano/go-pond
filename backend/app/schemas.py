@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, model_validator
@@ -37,3 +38,32 @@ class PondOut(BaseModel):
     name: str
     species: str
     latest: ReadingOut | None
+
+
+class Range(BaseModel):
+    avg: float
+    min: float
+    max: float
+
+
+class HistoryPoint(BaseModel):
+    """One time slot. A metric is null when no reading in the slot had a value."""
+
+    at: datetime  # start of the slot
+    temperature_c: Range | None = None
+    ph: Range | None = None
+    dissolved_oxygen_mg_l: Range | None = None
+    ammonia_mg_l: Range | None = None
+    turbidity_ntu: Range | None = None
+
+
+class HistorySeries(BaseModel):
+    source: str
+    points: list[HistoryPoint]
+
+
+class HistoryOut(BaseModel):
+    start: datetime
+    end: datetime
+    slot_seconds: int
+    series: list[HistorySeries]
