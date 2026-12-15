@@ -106,4 +106,4 @@ def test_alerts_lists_open_first_and_leaves_out_old_ones(client):
     alerts = client.get("/alerts").json()
     assert [a["title"] for a in alerts] == ["Oxygen is too low", "pH sensor sends no values"]
     assert alerts[0]["pond_name"] == "Pond 1"
-    assert alerts[0]["detail"] == "2.00 mg/L (10-minute median). Limit: 2.50 mg/L."
+    assert alerts[0]["detail"] == "2.00 mg/L when detected (10-minute median). Limit: 2.50 mg/L."

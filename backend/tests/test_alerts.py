@@ -150,7 +150,7 @@ def test_one_message_when_it_starts_worsens_and_ends():
     first, worse, over = messages()
     assert first == (
         "🟠 Warning: Pond 1, Oxygen is too low\n"
-        "2.00 mg/L (10-minute median). Limit: 2.50 mg/L.\nSimulated data"
+        "2.00 mg/L when detected (10-minute median). Limit: 2.50 mg/L.\nSimulated data"
     )
     assert worse.startswith("🔴 Critical: Pond 1, Oxygen is too low\nGot worse. 0.50 mg/L")
     assert over.startswith("🟢 Over: Pond 1, Oxygen is too low\nNormal for the last 10 minutes.")

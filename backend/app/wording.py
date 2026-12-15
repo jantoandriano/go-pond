@@ -37,7 +37,7 @@ def detail(alert: Alert) -> str:
     if alert.kind == "missing":
         return "Other readings still arrive."
     value, limit = amount(alert.metric, alert.value), amount(alert.metric, alert.limit)
-    return f"{value} (10-minute median). Limit: {limit}."
+    return f"{value} when detected (10-minute median). Limit: {limit}."
 
 
 def message(alert: Alert, event: Literal["opened", "worse", "over"]) -> str:
