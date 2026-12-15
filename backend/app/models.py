@@ -5,6 +5,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
+METRICS = ("temperature_c", "ph", "dissolved_oxygen_mg_l", "ammonia_mg_l", "turbidity_ntu")
+
 
 class Pond(Base):
     __tablename__ = "ponds"

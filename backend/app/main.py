@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_session
-from app.models import Pond, Reading
+from app.models import METRICS, Pond, Reading
 from app.schemas import (
     HistoryOut,
     HistoryPoint,
@@ -21,8 +21,6 @@ from app.schemas import (
 
 app = FastAPI(title="go-pond")
 Db = Annotated[Session, Depends(get_session)]
-
-METRICS = ("temperature_c", "ph", "dissolved_oxygen_mg_l", "ammonia_mg_l", "turbidity_ntu")
 
 
 def require_device_key(x_device_key: Annotated[str, Header()] = "") -> None:

@@ -47,8 +47,9 @@ its pH and temperature, before sending it.
 These are engineering choices, tested on the replayed catfish data. They are not from a fish
 farming source.
 
-- **A rule uses the median of the last 10 minutes.** Single readings below 3 mg/L would have opened
-  72 oxygen alerts in ten days. The median opens 2.
+- **A rule uses the median of the last 10 minutes.** Reacting to every one-minute value below 3 mg/L
+  would have opened 72 oxygen alerts in ten days. The median opens 3: one dip of almost 4 hours and
+  two short ones.
 - **A problem is over after 10 minutes back within the limit.** Without this, one cold morning would
   have sent 4 alerts instead of 1.
 
