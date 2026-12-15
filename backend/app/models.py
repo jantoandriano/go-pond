@@ -22,6 +22,8 @@ class Reading(Base):
     pond_id: Mapped[int] = mapped_column(ForeignKey("ponds.id"))
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(20))
+    # Replay only: when the pond was really measured, on the dataset's own clock.
+    original_recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
     # A missing value means the sensor sent nothing. Never fill it with 0.
     temperature_c: Mapped[float | None]
     ph: Mapped[float | None]

@@ -59,3 +59,17 @@ def test_history_window_order_and_limit(client):
 
 def test_models_match_migrations():
     command.check(Config("alembic.ini"))
+
+
+def test_replay_needs_its_original_time_and_only_replay_has_one(client):
+    original = "2021-07-21T14:03:00"
+    pond_id = next(p["id"] for p in client.get("/ponds").json() if p["name"] == "Pond 4")
+    replay = reading(pond_id=pond_id, source="replay", original_recorded_at=original)
+    assert client.post("/readings", json=replay).status_code == 201
+    pond = client.get("/ponds").json()[3]
+    assert pond["species"] == "catfish"
+    assert pond["latest"]["original_recorded_at"] == original
+
+    assert client.post("/readings", json=reading(source="replay")).status_code == 422
+    fake = reading(source="synthetic", original_recorded_at=original)
+    assert client.post("/readings", json=fake).status_code == 422
