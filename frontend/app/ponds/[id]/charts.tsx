@@ -35,6 +35,21 @@ function ticks(start: number, end: number, week: boolean) {
   return result;
 }
 
+/** Round axis values (steps of 1, 2 or 5) that cover every reading. */
+function valueTicks(rows: Row[]) {
+  const values = rows.flatMap((row) => row.range ?? []);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const rough = (high - low || 1) / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = power * ([1, 2, 5].find((size) => size * power >= rough) ?? 10);
+  const first = Math.floor(low / step);
+  const last = Math.max(Math.ceil(high / step), first + 1);
+  return Array.from({ length: last - first + 1 }, (_, i) =>
+    Number(((first + i) * step).toPrecision(6)),
+  );
+}
+
 function MetricChart({ metric, points, start, end, slotSeconds }: Props & { metric: Metric }) {
   const { key, label, unit, digits } = metric;
   const from = Date.parse(start);
@@ -48,6 +63,7 @@ function MetricChart({ metric, points, start, end, slotSeconds }: Props & { metr
       range: value && [value.min, value.max],
     };
   });
+  const yTicks = valueTicks(rows);
   const show = (value: number) => `${value.toFixed(digits)} ${unit}`.trim();
 
   return (
@@ -68,7 +84,9 @@ function MetricChart({ metric, points, start, end, slotSeconds }: Props & { metr
             tick={{ fill: "var(--muted)", fontSize: 12 }}
           />
           <YAxis
-            domain={["auto", "auto"]}
+            domain={[yTicks[0], yTicks[yTicks.length - 1]]}
+            ticks={yTicks}
+            interval={0}
             width={44}
             axisLine={false}
             tickLine={false}
