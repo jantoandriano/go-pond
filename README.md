@@ -4,14 +4,14 @@ Fish pond monitoring with an AI assistant. Ponds send water readings, fixed rule
 alerts, and Claude explains what is probably happening and what to do, through a web
 dashboard and Telegram.
 
-> **Status: early.** The readings API, simulator and a basic dashboard work. Alerts, Telegram,
+> **Status: early.** The readings API, dashboard and history charts work. Alerts, Telegram,
 > Claude and the photo check are planned: see [docs/ROADMAP.md](docs/ROADMAP.md).
-> All data shown today is simulated.
+> Ponds 1 to 3 are simulated. Pond 4 replays real readings from 2021. Nothing is live yet.
 
 ```
-simulator (later: ESP32) --POST /readings--> FastAPI --> Postgres
-                                                |
-                                         Next.js dashboard
+simulator, replay (later: ESP32) --POST /readings--> FastAPI --> Postgres
+                                                        |
+                                                 Next.js dashboard
 ```
 
 ## Run it
@@ -22,7 +22,16 @@ You need Docker Desktop.
 2. Run `docker compose up --build`
 3. Open http://localhost:3000 (API docs: http://localhost:8000/docs)
 
-Three demo tilapia ponds update every 5 seconds. One simulated day lasts 10 minutes.
+Click a pond's name to see its charts for the last 24 hours or 7 days.
+
+- **Ponds 1 to 3 (simulated tilapia):** update every 5 seconds. One simulated day lasts 10 minutes,
+  so their charts show many "days" per real day.
+- **Pond 4 (replayed catfish):** real sensor readings from Nigeria, July 2021, one per minute. They
+  keep their clock time but get a new date, and the dashboard shows the original time. The first
+  start takes a minute or two to load the past 7 days. Set `REPLAY_TZ` in `.env` to your time zone.
+
+[data/README.md](data/README.md) explains where the data comes from, its limits, and why two other
+published datasets were rejected.
 
 To inject a problem:
 
@@ -52,6 +61,6 @@ Frontend: `cd frontend`, then `npm ci`, `npm run typecheck`, `npm run build`.
 |---|---|
 | `backend/` | FastAPI, database models and migrations, tests |
 | `frontend/` | Next.js dashboard |
-| `simulator/` | Sends readings the way a device would |
-| `data/` | Where downloaded datasets go (not committed) |
+| `simulator/` | Sends simulated and replayed readings the way a device would |
+| `data/` | Dataset notes, and where full downloads go (not committed) |
 | `docs/` | Roadmap and design decisions |

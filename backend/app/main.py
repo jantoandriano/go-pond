@@ -3,16 +3,26 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_session
 from app.models import Pond, Reading
-from app.schemas import PondOut, ReadingIn, ReadingOut
+from app.schemas import (
+    HistoryOut,
+    HistoryPoint,
+    HistorySeries,
+    PondOut,
+    Range,
+    ReadingIn,
+    ReadingOut,
+)
 
 app = FastAPI(title="go-pond")
 Db = Annotated[Session, Depends(get_session)]
+
+METRICS = ("temperature_c", "ph", "dissolved_oxygen_mg_l", "ammonia_mg_l", "turbidity_ntu")
 
 
 def require_device_key(x_device_key: Annotated[str, Header()] = "") -> None:
@@ -77,3 +87,59 @@ def list_readings(
         .limit(limit)
     ).all()
     return [ReadingOut.model_validate(r) for r in reversed(rows)]
+
+
+@app.get("/ponds/{pond_id}/history")
+def pond_history(
+    pond_id: int,
+    db: Db,
+    hours: Annotated[int, Query(ge=1, le=168)] = 24,
+) -> HistoryOut:
+    """Readings summarised into time slots, for charts.
+
+    Each source has its own series, so real and simulated readings are never averaged
+    together. A slot with no readings is returned with null values, so a gap stays a gap.
+    """
+    if db.get(Pond, pond_id) is None:
+        raise HTTPException(404, "Pond not found")
+
+    slot = timedelta(minutes=5) if hours <= 24 else timedelta(hours=1)
+    end = datetime.now(UTC)
+    start = end - timedelta(hours=hours)
+    epoch = datetime(2000, 1, 1, tzinfo=UTC)
+    start -= (start - epoch) % slot  # begin on a whole slot
+
+    slot_start = func.date_bin(slot, Reading.recorded_at, epoch)
+    summaries = []
+    for name in METRICS:
+        column = getattr(Reading, name)
+        summaries += [func.avg(column), func.min(column), func.max(column)]
+    rows = db.execute(
+        select(Reading.source, slot_start, *summaries)
+        .where(
+            Reading.pond_id == pond_id,
+            Reading.recorded_at >= start,
+            Reading.recorded_at <= end,
+        )
+        .group_by(Reading.source, slot_start)
+        .order_by(Reading.source, slot_start)
+    )
+
+    series: dict[str, list[HistoryPoint]] = {}
+    for source, at, *values in rows:
+        points = series.setdefault(source, [])
+        while points and points[-1].at + slot < at:
+            points.append(HistoryPoint(at=points[-1].at + slot))
+        point = HistoryPoint(at=at)
+        for i, name in enumerate(METRICS):
+            avg, low, high = values[i * 3 : i * 3 + 3]
+            if avg is not None:
+                setattr(point, name, Range(avg=avg, min=low, max=high))
+        points.append(point)
+
+    return HistoryOut(
+        start=start,
+        end=end,
+        slot_seconds=int(slot.total_seconds()),
+        series=[HistorySeries(source=s, points=p) for s, p in series.items()],
+    )

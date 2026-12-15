@@ -6,6 +6,7 @@
   --muted: light-dark(#55706c, #8faaa5);
   --line: light-dark(#d5e0dd, #24403d);
   --warn: light-dark(#a34700, #ffab66);
+  --series: light-dark(#257de0, #338ced);
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -29,3 +30,17 @@ dd { font-weight: 600; font-variant-numeric: tabular-nums; }
 small { font-weight: 400; }
 .card footer { border-top: 1px solid var(--line); padding-top: 0.75rem; font-size: 0.875rem; }
 .card footer.stale, .missing { color: var(--warn); }
+
+a { color: inherit; }
+.ranges { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.ranges a { border: 1px solid var(--line); border-radius: 8px; padding: 0.25rem 0.75rem; text-decoration: none; }
+.ranges a[aria-current] { background: var(--card); border-color: var(--text); font-weight: 600; }
+.note { color: var(--muted); font-size: 0.875rem; margin: 1rem 0; }
+.charts { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
+.chart { padding: 1rem; min-width: 0; }
+.chart h2 { margin-bottom: 0.5rem; }
+.tooltip { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.75rem; font-size: 0.875rem; color: var(--muted); }
+.tooltip strong { color: var(--text); font-size: 1rem; }
+.scroll { max-height: 320px; overflow: auto; margin-top: 0.5rem; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { border-top: 1px solid var(--line); padding: 0.25rem 1rem 0.25rem 0; text-align: left; white-space: nowrap; }

@@ -1,4 +1,4 @@
 FROM python:3.13-slim
 WORKDIR /srv
-COPY simulator.py .
+COPY *.py *.csv ./
 ENTRYPOINT ["python", "simulator.py"]
