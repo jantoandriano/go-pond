@@ -2,7 +2,7 @@
 
 ## Milestones
 - [x] **1. Foundation:** database, readings API, simulator, basic dashboard, CI
-- [ ] **2. Real data and charts:** replay a real dataset with `source="replay"`; history charts
+- [x] **2. Real data and charts:** replay a real dataset with `source="replay"`; history charts
 - [ ] **3. Alerts and Telegram:** rules per species with cited thresholds; one message per
       incident, then only if it worsens or recovers; Acknowledge / Snooze / Show 24h buttons;
       link Telegram with a one-time code and ignore unlinked users
@@ -30,8 +30,12 @@ Later: real hardware (ESP32, one temperature sensor, one relay) and Bahasa Indon
 | Oxygen emergencies use a fixed rule, with no approval | Waiting could kill the fish | Needs a well-sourced threshold |
 | Telegram long polling, not a webhook | Works on a laptop with no public URL | One process must always run |
 | Devices post to the same API as the simulator | Hardware can replace it later | HTTP first; MQTT is added later if needed |
+| Replay catfish, not tilapia | Both tilapia datasets failed our checks: see [data/README.md](../data/README.md) | Two species, so two sets of thresholds |
+| Replay shifts dates but keeps clock times | Day and night patterns stay true, and the original time is stored | The ten recorded days repeat, with a jump at the restart |
+| Charts use averages with lowest and highest values | A full day of readings is too many to send | Single readings are not shown |
 
 ## Open questions
-- Dataset columns, sampling rates and licences: see [data/README.md](../data/README.md)
-- Sources for tilapia alert thresholds and feeding rates
-- Tilapia and English are defaults, not confirmed choices
+- Sources for tilapia and catfish alert thresholds and feeding rates
+- How alerts should treat the replayed oxygen sensor, which is noisy
+- A dataset with usable ammonia readings
+- The photo dataset in [data/README.md](../data/README.md) has not been checked yet
