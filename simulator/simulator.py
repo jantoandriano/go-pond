@@ -32,7 +32,7 @@ def make_reading(pond_id, day, rng, incident=None, incident_minutes=0.0):
 
     severity = min(incident_minutes / 5, 1)  # builds up over 5 minutes
     if incident == "oxygen_crash":
-        oxygen *= 1 - 0.8 * severity
+        oxygen *= 1 - 0.9 * severity
     elif incident == "ammonia_spike":
         ammonia += 0.5 * severity
 

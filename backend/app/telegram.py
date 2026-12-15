@@ -17,16 +17,17 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import wording
 from app.config import settings
 from app.db import engine
-from app.models import Alert, TelegramChat, TelegramCode, TelegramMessage
+from app.models import METRICS, Alert, Reading, TelegramChat, TelegramCode, TelegramMessage
 
 CODE_LIFETIME = timedelta(minutes=10)
+SNOOZE = timedelta(hours=1)
 POLL_SECONDS = 5  # also the longest a new alert waits before it is sent
 
 Action = tuple[str, dict]  # a Telegram method and its parameters
@@ -104,10 +105,69 @@ def handle_message(db: Session, message: dict, now: datetime) -> list[Action]:
     return [say(chat_id, text + ("\n".join(lines) or "none"))]
 
 
+def buttons(alert_id: int) -> dict:
+    row = [("Acknowledge", "ack"), ("Snooze 1h", "snooze"), ("Show 24h", "day")]
+    return {
+        "inline_keyboard": [
+            [{"text": label, "callback_data": f"{action}:{alert_id}"} for label, action in row]
+        ]
+    }
+
+
+def day_summary(db: Session, alert: Alert, now: datetime) -> str:
+    """Lowest, average and highest values. Only the alert's own source, never a mix."""
+    columns = [getattr(Reading, name) for name in METRICS]
+    row = db.execute(
+        select(*(f(c) for c in columns for f in (func.min, func.avg, func.max))).where(
+            Reading.pond_id == alert.pond_id,
+            Reading.source == alert.source,
+            Reading.recorded_at > now - timedelta(hours=24),
+            Reading.recorded_at <= now,
+        )
+    ).one()
+    lines = [
+        f"{alert.pond.name}, last 24 hours. {wording.SOURCE_NAMES[alert.source]}.",
+        "Lowest / average / highest",
+    ]
+    for i, name in enumerate(METRICS):
+        label, unit = wording.METRIC_NAMES[name]
+        low, average, high = row[i * 3 : i * 3 + 3]
+        if average is None:
+            lines.append(f"{label}: no data")
+        else:
+            lines.append(f"{label}: {low:.2f} / {average:.2f} / {high:.2f} {unit}".rstrip())
+    return "\n".join(lines)
+
+
+def handle_button(db: Session, query: dict, now: datetime) -> list[Action]:
+    # Use the person who pressed, not the message: in a private chat both have the same id.
+    chat = db.get(TelegramChat, query["from"]["id"])
+    match = re.fullmatch(r"(ack|snooze|day):(\d{1,9})", query.get("data", ""))
+    alert = db.get(Alert, int(match[2])) if chat and match else None
+    if alert is None:
+        return []
+
+    # Telegram shows a spinner on the button until it gets this answer.
+    def answer(text: str) -> Action:
+        return "answerCallbackQuery", {"callback_query_id": query["id"], "text": text}
+
+    if match[1] == "ack":
+        if alert.acknowledged_at is None:
+            alert.acknowledged_at, alert.acknowledged_by = now, chat.name
+            return [answer("Acknowledged. The dashboard shows that you saw it.")]
+        return [answer(f"Already acknowledged by {alert.acknowledged_by}.")]
+    if match[1] == "snooze":
+        alert.snoozed_until = now + SNOOZE
+        return [answer("Snoozed for 1 hour for everyone. Critical alerts still arrive.")]
+    return [answer(""), say(chat.id, day_summary(db, alert, now))]
+
+
 def handle_update(db: Session, update: dict, now: datetime) -> list[Action]:
     """Changes the database and returns what to send. The caller commits, then sends."""
     if message := update.get("message"):
         return handle_message(db, message, now)
+    if query := update.get("callback_query"):
+        return handle_button(db, query, now)
     return []
 
 
@@ -135,8 +195,11 @@ def send_queued(now: datetime) -> None:
             late = round((now - message.created_at).total_seconds() / 60)
             if late >= 5:
                 text = f"Sent late: this is from {late} minutes ago.\n{text}"
+            payload = {"chat_id": message.chat_id, "text": text}
+            if message.buttons:
+                payload["reply_markup"] = buttons(message.alert_id)
             try:
-                call("sendMessage", {"chat_id": message.chat_id, "text": text})
+                call("sendMessage", payload)
                 message.sent_at = now
             except TelegramError as error:
                 if error.code == 403:  # the person blocked the bot, which also unlinks them

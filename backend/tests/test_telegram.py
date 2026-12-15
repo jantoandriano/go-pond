@@ -3,13 +3,13 @@ import urllib.error
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app import telegram
 from app.config import settings
 from app.db import engine
-from app.models import Alert, TelegramChat, TelegramCode, TelegramMessage
+from app.models import Alert, Reading, TelegramChat, TelegramCode, TelegramMessage
 
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)
 FARMER = 1001
@@ -173,3 +173,74 @@ def test_message_that_can_never_be_sent_does_not_block_the_rest(sent):
     sent.errors = [telegram.TelegramError(400, "Bad Request")]
     telegram.send_queued(NOW)
     assert [p["text"] for _, p in sent] == ["good"]
+
+
+def press(data, chat_id=FARMER, now=NOW):
+    query = {"id": "q1", "from": {"id": chat_id, "first_name": "Budi"}, "data": data}
+    return handle({"update_id": 1, "callback_query": query}, now)
+
+
+def get_alert(alert_id):
+    with Session(engine) as db:
+        return db.get_one(Alert, alert_id)
+
+
+def test_alert_message_has_three_buttons_that_fit_telegrams_limit(sent):
+    link()
+    alert_id = open_alert()
+    queue(alert_id)
+    telegram.send_queued(NOW)
+    [row] = sent[0][1]["reply_markup"]["inline_keyboard"]
+    assert [b["text"] for b in row] == ["Acknowledge", "Snooze 1h", "Show 24h"]
+    assert all(len(b["callback_data"]) <= 64 for b in row)
+
+
+def test_acknowledge_records_the_first_person():
+    link()
+    link(2002)
+    alert_id = open_alert()
+    [(method, _)] = press(f"ack:{alert_id}")
+    assert method == "answerCallbackQuery"
+    press(f"ack:{alert_id}", chat_id=2002, now=NOW + timedelta(minutes=1))
+    alert = get_alert(alert_id)
+    assert (alert.acknowledged_by, alert.acknowledged_at) == ("Budi S", NOW)
+    assert alert.resolved_at is None  # seeing a problem does not fix it
+
+
+def test_snooze_lasts_one_hour():
+    link()
+    alert_id = open_alert()
+    press(f"snooze:{alert_id}")
+    assert get_alert(alert_id).snoozed_until == NOW + timedelta(hours=1)
+
+
+def test_show_24h_uses_only_the_alerts_own_source_and_last_day():
+    link()
+    alert_id = open_alert()
+    rows = [(1, "synthetic", 2.0), (2, "synthetic", 4.0), (3, "device", 0.0), (30, "synthetic", 0)]
+    with Session(engine) as db, db.begin():
+        db.execute(
+            insert(Reading),
+            [
+                {
+                    "pond_id": 2,
+                    "source": source,
+                    "recorded_at": NOW - timedelta(hours=hours),
+                    "dissolved_oxygen_mg_l": oxygen,
+                }
+                for hours, source, oxygen in rows
+            ],
+        )
+    _, (_, reply) = press(f"day:{alert_id}")
+    assert "Pond 2, last 24 hours. Simulated data." in reply["text"]
+    assert "Oxygen: 2.00 / 3.00 / 4.00 mg/L" in reply["text"]
+    assert "pH: no data" in reply["text"]
+
+
+def test_buttons_do_nothing_for_strangers_and_bad_data():
+    link()
+    alert_id = open_alert()
+    assert press(f"ack:{alert_id}", chat_id=666) == []
+    for data in ("ack:999", "ack:", "delete:1", f"ack:{alert_id}; x", ""):
+        assert press(data) == []
+    assert get_alert(alert_id).acknowledged_at is None
