@@ -32,6 +32,15 @@ services:
     depends_on:
       backend: { condition: service_healthy }
 
+  telegram:
+    build: ./backend
+    command: ["python", "-m", "app.telegram"]
+    environment:
+      <<: *backend-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    depends_on:
+      backend: { condition: service_healthy }
+
   simulator:
     build: ./simulator
     environment:
