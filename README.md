@@ -4,14 +4,14 @@ Fish pond monitoring with an AI assistant. Ponds send water readings, fixed rule
 alerts, and Claude explains what is probably happening and what to do, through a web
 dashboard and Telegram.
 
-> **Status: early.** The readings API, dashboard and history charts work. Alerts, Telegram,
-> Claude and the photo check are planned: see [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: early.** Readings, history charts, alerts and Telegram messages work. Claude's
+> explanations and the photo check are planned: see [docs/ROADMAP.md](docs/ROADMAP.md).
 > Ponds 1 to 3 are simulated. Pond 4 replays real readings from 2021. Nothing is live yet.
 
 ```
 simulator, replay (later: ESP32) --POST /readings--> FastAPI --> Postgres
                                                         |
-                                                 Next.js dashboard
+                              Next.js dashboard, alert rules, Telegram bot
 ```
 
 ## Run it
@@ -41,6 +41,25 @@ docker compose run --rm simulator --incident oxygen_crash --pond 2
 ```
 
 Incidents: `oxygen_crash`, `ammonia_spike`, `sensor_failure`. They build up over 5 minutes.
+An alert appears on the dashboard about 10 minutes after you start one, because the rules ignore
+short spikes. To end it, press Ctrl+C and run `docker compose start simulator`. The alert closes
+after 10 to 20 minutes of normal readings.
+
+## Alerts
+
+Fixed rules check every pond every 30 seconds. [docs/THRESHOLDS.md](docs/THRESHOLDS.md) gives the
+source of each limit. Each problem gets one alert, which then only changes if it becomes critical or
+ends. Alerts keep working when Telegram is unavailable.
+
+### Telegram (optional)
+
+1. In Telegram, send `/newbot` to [@BotFather](https://t.me/BotFather) and copy the token.
+2. Put it in `.env` as `TELEGRAM_BOT_TOKEN`, then run `docker compose up --detach telegram`
+3. Run `docker compose exec telegram python -m app.telegram link`
+4. Open the link it prints on your phone within 10 minutes and press Start.
+
+Repeat steps 3 and 4 for each person. The bot ignores everyone else. To stop getting messages, block
+the bot.
 
 ## Test it
 

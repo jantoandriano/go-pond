@@ -41,5 +41,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
-      - run: docker compose up --build --detach --wait --wait-timeout 180 backend frontend
+      - run: docker compose up --build --detach --wait --wait-timeout 180 backend frontend alerts telegram
       - run: curl --fail http://localhost:3000
