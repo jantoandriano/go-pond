@@ -12,8 +12,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app import wording
 from app.db import engine
-from app.models import METRICS, Alert, Pond, Reading
+from app.models import METRICS, Alert, Pond, Reading, TelegramChat, TelegramMessage
 from app.rules import Problem, find_problems
 
 # Why 10 minutes: see "Timing" in docs/THRESHOLDS.md.
@@ -22,6 +23,33 @@ RECOVERY = timedelta(minutes=10)  # how long a value must be fine before the ale
 CHECK_EVERY_SECONDS = 30
 
 SILENT = ("all", "silent")
+
+
+def notify(db: Session, alert: Alert, event: str, now: datetime) -> None:
+    """Queues one message per linked person, saved together with the alert itself."""
+    db.flush()  # gives a new alert its id
+    snoozed = db.scalar(
+        select(Alert.id)
+        .where(
+            Alert.pond_id == alert.pond_id,
+            Alert.metric == alert.metric,
+            Alert.snoozed_until > now,
+        )
+        .limit(1)
+    )
+    if snoozed and alert.level != "critical":
+        return
+    text = wording.message(alert, event)
+    for chat_id in db.scalars(select(TelegramChat.id)):
+        db.add(
+            TelegramMessage(
+                chat_id=chat_id,
+                alert_id=alert.id,
+                text=text,
+                buttons=event != "over",
+                created_at=now,
+            )
+        )
 
 
 def check_pond(db: Session, pond: Pond, now: datetime, can_be_silent: bool = True) -> None:
@@ -80,25 +108,27 @@ def check_pond(db: Session, pond: Pond, now: datetime, can_be_silent: bool = Tru
             alert.ok_since = None
             if (alert.level, problem.level) == ("warning", "critical"):
                 alert.level, alert.value, alert.limit = problem
+                notify(db, alert, "worse", now)
         elif key not in fine:
             alert.ok_since = None
         else:
             alert.ok_since = alert.ok_since or now
             if now - alert.ok_since >= RECOVERY:
                 alert.resolved_at = now
+                notify(db, alert, "over", now)
     for (metric, kind), problem in problems.items():
-        db.add(
-            Alert(
-                pond=pond,
-                metric=metric,
-                kind=kind,
-                level=problem.level,
-                source=latest.source,
-                value=problem.value,
-                limit=problem.limit,
-                opened_at=now,
-            )
+        alert = Alert(
+            pond=pond,
+            metric=metric,
+            kind=kind,
+            level=problem.level,
+            source=latest.source,
+            value=problem.value,
+            limit=problem.limit,
+            opened_at=now,
         )
+        db.add(alert)
+        notify(db, alert, "opened", now)
 
 
 def check_all(now: datetime, can_be_silent: bool = True) -> None:

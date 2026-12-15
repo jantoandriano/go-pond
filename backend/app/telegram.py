@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app import wording
 from app.config import settings
 from app.db import engine
-from app.models import Alert, TelegramChat, TelegramCode
+from app.models import Alert, TelegramChat, TelegramCode, TelegramMessage
 
 CODE_LIFETIME = timedelta(minutes=10)
 POLL_SECONDS = 5  # also the longest a new alert waits before it is sent
@@ -122,11 +122,39 @@ def process(update: dict) -> None:
         print(f"Skipped an update: {type(error).__name__}", flush=True)
 
 
+def send_queued(now: datetime) -> None:
+    """Sends saved messages, oldest first. If Telegram is down, they wait for the next try."""
+    with Session(engine) as db:
+        while message := db.scalar(
+            select(TelegramMessage)
+            .where(TelegramMessage.sent_at.is_(None))
+            .order_by(TelegramMessage.id)
+            .limit(1)
+        ):
+            text = message.text
+            late = round((now - message.created_at).total_seconds() / 60)
+            if late >= 5:
+                text = f"Sent late: this is from {late} minutes ago.\n{text}"
+            try:
+                call("sendMessage", {"chat_id": message.chat_id, "text": text})
+                message.sent_at = now
+            except TelegramError as error:
+                if error.code == 403:  # the person blocked the bot, which also unlinks them
+                    db.execute(delete(TelegramChat).where(TelegramChat.id == message.chat_id))
+                elif error.code == 400:  # can never be sent, so do not block the others
+                    print(f"Dropped message {message.id}: {error}", flush=True)
+                    db.delete(message)
+                else:
+                    raise
+            db.commit()
+
+
 def run() -> None:
     print("Telegram bot started", flush=True)
     offset = 0
     while True:
         try:
+            send_queued(datetime.now(UTC))
             updates = call(
                 "getUpdates",
                 {

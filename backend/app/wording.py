@@ -1,5 +1,7 @@
 """Plain words for alerts, shared by the dashboard and Telegram."""
 
+from typing import Literal
+
 from app.models import Alert
 
 METRIC_NAMES = {
@@ -36,3 +38,16 @@ def detail(alert: Alert) -> str:
         return "Other readings still arrive."
     value, limit = amount(alert.metric, alert.value), amount(alert.metric, alert.limit)
     return f"{value} (10-minute median). Limit: {limit}."
+
+
+def message(alert: Alert, event: Literal["opened", "worse", "over"]) -> str:
+    source = SOURCE_NAMES[alert.source]
+    if event == "over":
+        minutes = round((alert.resolved_at - alert.opened_at).total_seconds() / 60)
+        return (
+            f"🟢 Over: {alert.pond.name}, {title(alert)}\n"
+            f"Normal for the last 10 minutes. It lasted {minutes} minutes.\n{source}"
+        )
+    level = "🔴 Critical" if alert.level == "critical" else "🟠 Warning"
+    prefix = "Got worse. " if event == "worse" else ""
+    return f"{level}: {alert.pond.name}, {title(alert)}\n{prefix}{detail(alert)}\n{source}"

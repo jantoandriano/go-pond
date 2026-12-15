@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.alerts import check_all, check_pond
 from app.db import engine
-from app.models import Alert, Pond, Reading
+from app.models import Alert, Pond, Reading, TelegramChat, TelegramMessage
 
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)
 OXYGEN = "dissolved_oxygen_mg_l"
@@ -129,6 +129,53 @@ def test_future_readings_and_other_sources_are_ignored():
     save(-60, 0, source="device", **{OXYGEN: 0.5})
     check(0, 1)
     assert alerts() == []
+
+
+def link_chat():
+    with Session(engine) as db, db.begin():
+        db.add(TelegramChat(id=1001, name="Budi"))
+
+
+def messages():
+    with Session(engine) as db:
+        return db.scalars(select(TelegramMessage.text).order_by(TelegramMessage.id)).all()
+
+
+def test_one_message_when_it_starts_worsens_and_ends():
+    link_chat()
+    save(-20, 0, **{OXYGEN: 2.0})
+    save(0, 20, **{OXYGEN: 0.5})
+    save(20, 60)
+    check(0, 60)
+    first, worse, over = messages()
+    assert first == (
+        "🟠 Warning: Pond 1, Oxygen is too low\n"
+        "2.00 mg/L (10-minute median). Limit: 2.50 mg/L.\nSimulated data"
+    )
+    assert worse.startswith("🔴 Critical: Pond 1, Oxygen is too low\nGot worse. 0.50 mg/L")
+    assert over.startswith("🟢 Over: Pond 1, Oxygen is too low\nNormal for the last 10 minutes.")
+
+
+def test_no_messages_when_nobody_is_linked():
+    save(-20, 1, **{OXYGEN: 2.0})
+    check(0, 1)
+    assert len(alerts()) == 1
+    assert messages() == []
+
+
+def test_snooze_mutes_a_warning_but_not_a_critical_alert():
+    link_chat()
+    save(-20, 1, **{OXYGEN: 2.0})
+    check(0, 1)
+    with Session(engine) as db, db.begin():
+        db.scalars(select(Alert)).one().snoozed_until = NOW + minutes(60)
+    save(1, 30)
+    check(1, 30)
+    assert len(messages()) == 1  # the end of the warning is muted
+    save(30, 60, **{OXYGEN: 0.5})
+    check(30, 59)
+    assert alerts()[-1] == (OXYGEN, "low", "critical", True)
+    assert messages()[-1].startswith("🔴 Critical")
 
 
 def test_replayed_catfish_data_opens_few_alerts_despite_the_noise():

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app import telegram
 from app.config import settings
 from app.db import engine
-from app.models import Alert, TelegramChat, TelegramCode
+from app.models import Alert, TelegramChat, TelegramCode, TelegramMessage
 
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)
 FARMER = 1001
@@ -104,3 +104,72 @@ def test_errors_never_contain_the_token(monkeypatch):
     assert "SECRET" not in str(caught.value)
     assert (caught.value.code, caught.value.retry_after) == (429, 7)
     assert caught.value.__suppress_context__
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """A fake Telegram. Put an error in `sent.errors` to make the next calls fail."""
+
+    class Sent(list):
+        errors = []
+
+    calls = Sent()
+    calls.errors = []
+
+    def fake(method, payload=None):
+        if calls.errors:
+            raise calls.errors.pop(0)
+        calls.append((method, payload))
+
+    monkeypatch.setattr(telegram, "call", fake)
+    return calls
+
+
+def queue(alert_id, chat_id=FARMER, text="Oxygen is too low"):
+    with Session(engine) as db, db.begin():
+        db.add(
+            TelegramMessage(
+                chat_id=chat_id, alert_id=alert_id, text=text, buttons=True, created_at=NOW
+            )
+        )
+
+
+def test_queued_message_is_sent_once(sent):
+    link()
+    queue(open_alert())
+    telegram.send_queued(NOW)
+    telegram.send_queued(NOW)
+    assert [p["text"] for _, p in sent] == ["Oxygen is too low"]
+
+
+def test_message_waits_while_telegram_is_down_and_then_says_it_is_late(sent):
+    link()
+    queue(open_alert())
+    sent.errors = [telegram.TelegramError(0, "URLError")]
+    with pytest.raises(telegram.TelegramError):
+        telegram.send_queued(NOW)
+    telegram.send_queued(NOW + timedelta(minutes=30))
+    [(_, payload)] = sent
+    assert payload["text"].startswith("Sent late: this is from 30 minutes ago.")
+
+
+def test_blocking_the_bot_unlinks_only_that_person(sent):
+    link()
+    link(2002)
+    alert_id = open_alert()
+    queue(alert_id)
+    queue(alert_id, chat_id=2002)
+    sent.errors = [telegram.TelegramError(403, "Forbidden: bot was blocked by the user")]
+    telegram.send_queued(NOW)
+    assert [chat_id for chat_id, _ in linked()] == [2002]
+    assert [p["chat_id"] for _, p in sent] == [2002]
+
+
+def test_message_that_can_never_be_sent_does_not_block_the_rest(sent):
+    link()
+    alert_id = open_alert()
+    queue(alert_id, text="bad")
+    queue(alert_id, text="good")
+    sent.errors = [telegram.TelegramError(400, "Bad Request")]
+    telegram.send_queued(NOW)
+    assert [p["text"] for _, p in sent] == ["good"]
