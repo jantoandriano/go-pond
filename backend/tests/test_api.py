@@ -2,6 +2,10 @@ from datetime import UTC, datetime, timedelta
 
 from alembic import command
 from alembic.config import Config
+from sqlalchemy.orm import Session
+
+from app.db import engine
+from app.models import Alert
 
 
 def reading(**overrides):
@@ -73,3 +77,33 @@ def test_replay_needs_its_original_time_and_only_replay_has_one(client):
     assert client.post("/readings", json=reading(source="replay")).status_code == 422
     fake = reading(source="synthetic", original_recorded_at=original)
     assert client.post("/readings", json=fake).status_code == 422
+
+
+def test_alerts_lists_open_first_and_leaves_out_old_ones(client):
+    now = datetime.now(UTC)
+    common = {"pond_id": 1, "source": "synthetic", "level": "warning"}
+    oxygen = {"metric": "dissolved_oxygen_mg_l", "kind": "low", "value": 2.0, "limit": 2.5}
+    with Session(engine) as db, db.begin():
+        db.add_all(
+            [
+                Alert(**common, **oxygen, opened_at=now - timedelta(days=9)),
+                Alert(
+                    **common,
+                    metric="ph",
+                    kind="missing",
+                    opened_at=now - timedelta(hours=2),
+                    resolved_at=now - timedelta(hours=1),
+                ),
+                Alert(
+                    **common,
+                    metric="all",
+                    kind="silent",
+                    opened_at=now - timedelta(days=9),
+                    resolved_at=now - timedelta(days=8),
+                ),
+            ]
+        )
+    alerts = client.get("/alerts").json()
+    assert [a["title"] for a in alerts] == ["Oxygen is too low", "pH sensor sends no values"]
+    assert alerts[0]["pond_name"] == "Pond 1"
+    assert alerts[0]["detail"] == "2.00 mg/L (10-minute median). Limit: 2.50 mg/L."

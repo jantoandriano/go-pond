@@ -3,13 +3,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.orm import Session, joinedload
 
+from app import wording
 from app.config import settings
 from app.db import get_session
-from app.models import METRICS, Pond, Reading
+from app.models import METRICS, Alert, Pond, Reading
 from app.schemas import (
+    AlertOut,
     HistoryOut,
     HistoryPoint,
     HistorySeries,
@@ -141,3 +143,31 @@ def pond_history(
         slot_seconds=int(slot.total_seconds()),
         series=[HistorySeries(source=s, points=p) for s, p in series.items()],
     )
+
+
+@app.get("/alerts")
+def list_alerts(db: Db) -> list[AlertOut]:
+    """Every open alert, then those closed in the last 7 days. Newest first, at most 50."""
+    week_ago = datetime.now(UTC) - timedelta(days=7)
+    alerts = db.scalars(
+        select(Alert)
+        .options(joinedload(Alert.pond))
+        .where(or_(Alert.resolved_at.is_(None), Alert.resolved_at >= week_ago))
+        .order_by(Alert.resolved_at.is_not(None), Alert.opened_at.desc(), Alert.id.desc())
+        .limit(50)
+    )
+    return [
+        AlertOut(
+            id=a.id,
+            pond_id=a.pond_id,
+            pond_name=a.pond.name,
+            title=wording.title(a),
+            detail=wording.detail(a),
+            level=a.level,
+            source=a.source,
+            opened_at=a.opened_at,
+            resolved_at=a.resolved_at,
+            acknowledged_by=a.acknowledged_by,
+        )
+        for a in alerts
+    ]

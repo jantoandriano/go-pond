@@ -19,6 +19,19 @@ export type Reading = Values<number> & {
 
 export type Pond = { id: number; name: string; species: string; latest: Reading | null };
 
+export type Alert = {
+  id: number;
+  pond_id: number;
+  pond_name: string;
+  title: string;
+  detail: string;
+  level: "warning" | "critical";
+  source: Source;
+  opened_at: string;
+  resolved_at: string | null;
+  acknowledged_by: string | null;
+};
+
 export type HistoryPoint = Values<{ avg: number; min: number; max: number }> & { at: string };
 
 export type History = {

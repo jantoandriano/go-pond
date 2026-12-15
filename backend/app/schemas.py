@@ -67,3 +67,16 @@ class HistoryOut(BaseModel):
     end: datetime
     slot_seconds: int
     series: list[HistorySeries]
+
+
+class AlertOut(BaseModel):
+    id: int
+    pond_id: int
+    pond_name: str
+    title: str
+    detail: str
+    level: Literal["warning", "critical"]
+    source: str
+    opened_at: datetime
+    resolved_at: datetime | None
+    acknowledged_by: str | None
