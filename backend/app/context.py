@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import wording
+from app.checks import allowed_steps
 from app.config import settings
 from app.models import METRICS, Alert, Reading
 from app.rules import LIMITS
@@ -102,4 +103,5 @@ def build_context(db: Session, alert: Alert, now: datetime) -> dict:
         ],
         "times_this_happened_in_the_last_7_days": len(db.scalars(same_before).all()),
         "not_known": NOT_KNOWN,
+        "allowed_steps": allowed_steps(alert),
     }
