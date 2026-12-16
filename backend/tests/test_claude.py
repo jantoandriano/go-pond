@@ -28,11 +28,12 @@ def api(monkeypatch):
     """The real SDK, talking to a fake server. Returns the requests it received."""
     monkeypatch.setattr(settings, "anthropic_api_key", "sk-ant-SECRET")
     state = {"requests": [], "status": 200, "text": json.dumps(GOOD), "stop": "end_turn"}
+    state["message"] = "bad key sk-ant-SECRET"
 
     def respond(request):
         state["requests"].append(json.loads(request.content))
         if state["status"] != 200:
-            body = {"type": "error", "error": {"type": "x", "message": "sk-ant-SECRET"}}
+            body = {"type": "error", "error": {"type": "x", "message": state["message"]}}
             return httpx2.Response(state["status"], json=body)
         content = [{"type": "text", "text": state["text"]}] if state["text"] else []
         return httpx2.Response(
@@ -104,3 +105,9 @@ def test_failures_say_whether_to_retry_and_never_contain_the_key(api, change, ca
         claude.ask(FACTS)
     assert caught.value.can_retry is can_retry
     assert "SECRET" not in str(caught.value)
+
+
+def test_error_gives_the_reason_from_the_api(api):
+    api.update(status=400, message="Your credit balance is too low.")
+    with pytest.raises(claude.ClaudeError, match="400: Your credit balance is too low."):
+        claude.ask(FACTS)

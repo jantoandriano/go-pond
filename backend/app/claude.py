@@ -116,7 +116,13 @@ def ask(facts: dict) -> Answer:
     except (anthropic.RateLimitError, anthropic.APIConnectionError) as error:
         raise ClaudeError(type(error).__name__, True) from None
     except anthropic.APIStatusError as error:
-        raise ClaudeError(f"API error {error.status_code}", error.status_code >= 500) from None
+        # The API's own words, for example that the account has no credit left.
+        body = error.body if isinstance(error.body, dict) else {}
+        words = str((body.get("error") or {}).get("message", ""))
+        words = words.replace(settings.anthropic_api_key, "***")[:150]
+        raise ClaudeError(
+            f"API error {error.status_code}: {words}", error.status_code >= 500
+        ) from None
     if response.stop_reason != "end_turn" or response.parsed_output is None:
         raise ClaudeError(f"No usable answer ({response.stop_reason})", False)
     return Answer(
