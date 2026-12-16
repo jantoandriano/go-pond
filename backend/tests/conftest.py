@@ -30,6 +30,8 @@ def clean():
     with engine.begin() as conn:
         # cascade also empties the explanations and messages that belong to the alerts
         conn.execute(text("truncate readings, alerts, telegram_chats, telegram_codes cascade"))
+        conn.execute(text("truncate device_actions cascade"))
+        conn.execute(text("update devices set last_seen_at = null"))
 
 
 @pytest.fixture
