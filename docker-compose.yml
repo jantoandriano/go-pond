@@ -32,6 +32,15 @@ services:
     depends_on:
       backend: { condition: service_healthy }
 
+  devices:
+    build: ./backend
+    command: ["python", "-m", "app.devices"]
+    environment:
+      <<: *backend-env
+      TIME_ZONE: ${REPLAY_TZ:-Asia/Jakarta}
+    depends_on:
+      backend: { condition: service_healthy }
+
   explain:
     build: ./backend
     command: ["python", "-m", "app.explain"]

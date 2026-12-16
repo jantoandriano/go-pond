@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app import wording
+from app import devices, wording
 from app.config import settings
 from app.db import get_session
 from app.models import METRICS, Alert, AlertExplanation, Pond, Reading
@@ -22,6 +22,7 @@ from app.schemas import (
     ReadingIn,
     ReadingOut,
     StepOut,
+    WorkOut,
 )
 
 app = FastAPI(title="go-pond")
@@ -47,6 +48,16 @@ def create_reading(body: ReadingIn, db: Db) -> ReadingOut:
     db.add(reading)
     db.commit()
     return ReadingOut.model_validate(reading)
+
+
+@app.post("/ponds/{pond_id}/device-work", dependencies=[Depends(require_device_key)])
+def device_work(pond_id: int, db: Db) -> WorkOut:
+    """Devices call this every few seconds. It also shows that they are still there."""
+    if db.get(Pond, pond_id) is None:
+        raise HTTPException(404, "Pond not found")
+    work = devices.take_work(db, pond_id, datetime.now(UTC))
+    db.commit()
+    return WorkOut(**work)
 
 
 @app.get("/ponds")

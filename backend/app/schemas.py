@@ -69,6 +69,16 @@ class HistoryOut(BaseModel):
     series: list[HistorySeries]
 
 
+class FeedOut(BaseModel):
+    action_id: int
+    grams: int
+
+
+class WorkOut(BaseModel):
+    aerator_until: datetime | None  # run until then. None means off
+    feed: FeedOut | None  # one meal, handed out only once
+
+
 class CauseOut(BaseModel):
     name: str
     confidence: Literal["low", "medium", "high"]
