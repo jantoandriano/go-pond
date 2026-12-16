@@ -11,6 +11,7 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 from datetime import time as clock
+from typing import Literal, NamedTuple
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -36,6 +37,7 @@ NO_RESPONSE = timedelta(minutes=2)  # devices ask for work every few seconds
 ASK_AGAIN = timedelta(minutes=60)  # after a refused or unanswered request
 TRY_AGAIN = timedelta(minutes=10)  # after a device did not respond
 EMERGENCY_RULE = "Emergency rule"
+LABELS = {"by_hand": "answered with 'Already on'"}  # where the status is not plain English
 MEALTIMES = (clock(8), clock(16))  # local time, one for each of the MEALS_PER_DAY
 MEALTIME_LASTS = timedelta(minutes=30)  # if the app was off for longer, the meal is skipped
 
@@ -156,19 +158,36 @@ def ask_for_meal(db: Session, device: Device, now: datetime) -> DeviceAction | N
     return action
 
 
-def decide(db: Session, action_id: int, approved: bool, person: str, now: datetime) -> str:
+def last_action(db: Session, device: Device) -> DeviceAction | None:
+    return db.scalar(
+        select(DeviceAction)
+        .where(DeviceAction.device_id == device.id)
+        .order_by(DeviceAction.id.desc())
+        .limit(1)
+    )
+
+
+def decide(
+    db: Session,
+    action_id: int,
+    answer: Literal["approve", "refuse", "by_hand"],
+    person: str,
+    now: datetime,
+) -> str:
     """A linked person answers a request. Returns what to tell them."""
     action = db.scalar(select(DeviceAction).where(DeviceAction.id == action_id).with_for_update())
     if action is None:
         return "This request does not exist."
+    if answer == "by_hand":
+        return note_by_hand(db, action, person, now)
     if action.status != "asked":
         by = f" by {action.decided_by}" if action.decided_by else ""
-        return f"Too late: this request is already {action.status}{by}."
+        return f"Too late: this request is already {LABELS.get(action.status, action.status)}{by}."
     if now - action.created_at >= REQUEST_EXPIRES:
         finish(action, "expired", now, "Nobody answered in time.")
         return "Too late: this request has expired."
     action.decided_at, action.decided_by = now, person
-    if not approved:
+    if answer == "refuse":
         finish(action, "refused", now)
         return "Refused. Nothing will be started."
     if action.device.kind == "feeder":
@@ -177,6 +196,63 @@ def decide(db: Session, action_id: int, approved: bool, person: str, now: dateti
             return f"Not allowed now, so nothing was started. {reason}"
     action.status = "approved"
     return f"Approved. The {action.device.kind} starts within a few seconds."
+
+
+def note_by_hand(db: Session, action: DeviceAction, person: str, now: datetime) -> str:
+    """Someone switched the aerator on at the pond. Also useful after the request has ended."""
+    if action.device.kind != "aerator":
+        return "This is only for the aerator."
+    newest = last_action(db, action.device)
+    if action.id != newest.id or action.status not in ("asked", "refused", "expired"):
+        return "Nothing to note: the app has already started the aerator, or you told me before."
+    action.decided_at, action.decided_by = now, person
+    finish(action, "by_hand", now)
+    return (
+        "Noted: you switched the aerator on by hand. I won't ask again for an hour. "
+        "If oxygen becomes critical, the app still starts it."
+    )
+
+
+def by_hand_at(db: Session, device: Device, now: datetime) -> datetime | None:
+    """Believed for an hour, because nobody tells us when it is switched off again."""
+    action = last_action(db, device)
+    if action and action.status == "by_hand" and now - action.finished_at < ASK_AGAIN:
+        return action.finished_at
+    return None
+
+
+class AeratorState(NamedTuple):
+    on: bool  # also when it is about to start
+    words: str  # for the AI, so without people's names
+
+
+def aerator_state(db: Session, pond_id: int, now: datetime) -> AeratorState | None:
+    """What the app knows about the aerator. None when there is none, or it is offline."""
+    device = db.scalar(select(Device).where(Device.pond_id == pond_id, Device.kind == "aerator"))
+    if device is None or device.last_seen_at is None or now - device.last_seen_at > NO_RESPONSE:
+        return None
+    action = last_action(db, device)
+    status = action.status if action else None
+    if status == "running":
+        minutes = round((now - action.started_at).total_seconds() / 60)
+        who = (
+            "by the emergency rule" if action.trigger == "emergency" else "after a person approved"
+        )
+        return AeratorState(True, f"on, started {minutes} minutes ago {who}")
+    if status == "approved":
+        return AeratorState(True, "starting now")
+    if said_at := by_hand_at(db, device, now):
+        minutes = round((now - said_at).total_seconds() / 60)
+        words = f"on, a person said {minutes} minutes ago that they switched it on by hand"
+        return AeratorState(True, words)
+    if status == "failed" and now - action.finished_at < TRY_AGAIN:
+        return AeratorState(False, "off, it did not respond when the app tried to start it")
+    alert = low_oxygen_alert(db, pond_id)
+    if alert and alert.level == "critical":
+        return AeratorState(True, "the emergency rule is starting it now")
+    if status == "asked":
+        return AeratorState(False, "off, the app has asked a person to approve starting it")
+    return AeratorState(False, "off")
 
 
 def low_oxygen_alert(db: Session, pond_id: int) -> Alert | None:
@@ -219,12 +295,7 @@ def manage_aerator(db: Session, device: Device, now: datetime) -> None:
     if alert is None or (action and action.finished_at is None):
         return
     db.flush()
-    last = db.scalar(
-        select(DeviceAction)
-        .where(DeviceAction.device_id == device.id)
-        .order_by(DeviceAction.id.desc())
-        .limit(1)
-    )
+    last = last_action(db, device)
     if last and last.status == "failed" and now - last.finished_at < TRY_AGAIN:
         return
 
@@ -248,8 +319,8 @@ def manage_aerator(db: Session, device: Device, now: datetime) -> None:
         )
         return
 
-    unanswered = last and last.status in ("refused", "expired") and last.alert_id == alert.id
-    if unanswered and now - last.finished_at < ASK_AGAIN:
+    answered = last and last.status in ("refused", "expired", "by_hand")
+    if answered and last.alert_id == alert.id and now - last.finished_at < ASK_AGAIN:
         return
     request = DeviceAction(
         device=device, alert_id=alert.id, trigger="alert", status="asked", created_at=now

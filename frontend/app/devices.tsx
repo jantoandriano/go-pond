@@ -10,14 +10,16 @@ const RESULTS: Record<LogEntry["status"], string> = {
   refused: "Refused",
   expired: "Not started",
   blocked: "Not allowed",
+  by_hand: "Already on, by hand",
   approved: "Starting",
   running: "Running",
   done: "Done",
   failed: "Failed",
 };
 
-function status({ kind, last_seen_at, active }: Device) {
+function status({ kind, last_seen_at, active, by_hand_at }: Device) {
   if (!last_seen_at || ago(last_seen_at).seconds > OFFLINE_AFTER_SECONDS) return "Offline";
+  if (!active && by_hand_at) return `On by hand, reported ${ago(by_hand_at).text}`;
   if (!active) return kind === "aerator" ? "Off" : "Ready";
   if (active.status === "running" && active.ends_at) {
     const minutes = Math.ceil((Date.parse(active.ends_at) - Date.now()) / 60_000);

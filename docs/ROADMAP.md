@@ -19,7 +19,8 @@
   - Explanations: did Claude find the cause of each injected incident?
   - Chat: do its numbers match the database?
 
-Later: real hardware (ESP32, one temperature sensor, one relay), Bahasa Indonesia, and WhatsApp.
+Later: real hardware (ESP32, one temperature sensor, one relay, and a current sensor that shows
+whether the aerator really runs), Bahasa Indonesia, and WhatsApp.
 
 ## Decisions
 
@@ -39,6 +40,7 @@ Later: real hardware (ESP32, one temperature sensor, one relay), Bahasa Indonesi
 | Gemini as a free alternative to Claude | Anyone can try the app without paying | Two services to maintain, and Google may use free requests |
 | Devices ask for work every few seconds | They need no public address, and real hardware can replace the simulator | A command takes a few seconds to arrive |
 | The aerator runs its full 60 minutes, also when oxygen recovers sooner | Stopping early would switch it on and off while the cause is still there | Uses more power than needed |
+| People press "Already on" after using a switch by hand | Simple, and no extra hardware | People forget. Only a current sensor would be reliable |
 | A meal is handed out once, and counts as given if it is not confirmed | Overfeeding harms the pond more than one missed meal | A lost answer can mean a missed meal |
 | AI uses its own knowledge for now | Faster to build | Common but wrong advice is possible, so each explanation says it is unchecked |
 | AI picks steps from a fixed list, without amounts | A wrong dose or feeding rate can kill fish | Less specific advice |

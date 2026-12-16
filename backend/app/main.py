@@ -238,6 +238,7 @@ def list_devices(db: Db) -> list[DeviceOut]:
             kind=d.kind,
             last_seen_at=d.last_seen_at,
             active=ActionOut.model_validate(active[d.id]) if d.id in active else None,
+            by_hand_at=devices.by_hand_at(db, d, datetime.now(UTC)),
         )
         for d in db.scalars(select(Device).order_by(Device.pond_id, Device.kind))
     ]

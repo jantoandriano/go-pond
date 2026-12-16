@@ -95,6 +95,7 @@ class DeviceOut(BaseModel):
     kind: Literal["aerator", "feeder"]
     last_seen_at: datetime | None
     active: ActionOut | None  # the action that is not finished yet
+    by_hand_at: datetime | None  # when a person last said they switched it on themselves
 
 
 class FeedOut(BaseModel):

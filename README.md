@@ -75,6 +75,9 @@ later.
 | 08:00 and 16:00 | Telegram asks you to approve a meal, if the limits allow it |
 
 - AI can't start anything. Only a linked person or the emergency rule can.
+- If you switched the aerator on yourself, press **Already on**. The app then notes it, doesn't ask
+  again for an hour, and tells the AI. The emergency rule still works. Without that button press, the
+  app can't know about a switch used by hand.
 - Code checks every limit, also after an approval. [docs/THRESHOLDS.md](docs/THRESHOLDS.md#devices)
   gives the sources and says which limits are our own choice.
 - The dashboard shows each device and a log of who decided what. It has no buttons for them, because

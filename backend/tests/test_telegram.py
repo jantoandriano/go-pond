@@ -270,12 +270,13 @@ def get_action(action_id):
         return db.get_one(DeviceAction, action_id)
 
 
-def test_request_has_approve_and_refuse_buttons(sent, request_id):
+def test_request_has_three_buttons(sent, request_id):
     telegram.send_queued(NOW)
     [row] = sent[0][1]["reply_markup"]["inline_keyboard"]
     assert [(b["text"], b["callback_data"]) for b in row] == [
         ("Approve", f"approve:{request_id}"),
         ("Refuse", f"refuse:{request_id}"),
+        ("Already on", f"by_hand:{request_id}"),
     ]
 
 
@@ -307,3 +308,10 @@ def test_stranger_cannot_approve(request_id):
     assert get_action(request_id).status == "asked"
     _, (_, reply) = press("approve:999999")
     assert reply["text"] == "This request does not exist."
+
+
+def test_already_on_is_noted(request_id):
+    _, (_, reply) = press(f"by_hand:{request_id}")
+    assert reply["text"].startswith("Noted: you switched the aerator on by hand.")
+    _, (_, late) = press(f"approve:{request_id}", chat_id=2002)
+    assert late["text"] == "Too late: this request is already answered with 'Already on' by Budi S."

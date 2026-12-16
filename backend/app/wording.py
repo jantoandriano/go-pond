@@ -64,6 +64,7 @@ STEP_NAMES = {
     "check_sensor": "Check the sensor",
     "measure_again": "Measure again",
     "run_aerator": "Run an aerator",
+    "check_aerator": "Check that the aerator works",
     "pause_feeding": "Pause feeding",
     "ask_expert": "Ask a fisheries expert",
 }

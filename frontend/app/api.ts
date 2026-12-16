@@ -51,6 +51,7 @@ export type Action = {
     | "refused"
     | "expired"
     | "blocked"
+    | "by_hand"
     | "approved"
     | "running"
     | "done"
@@ -71,6 +72,7 @@ export type Device = {
   kind: DeviceKind;
   last_seen_at: string | null;
   active: Action | null;
+  by_hand_at: string | null;
 };
 
 export type HistoryPoint = Values<{ avg: number; min: number; max: number }> & { at: string };

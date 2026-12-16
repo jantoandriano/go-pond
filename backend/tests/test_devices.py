@@ -206,7 +206,7 @@ def answer(approved, at):
             .where(Device.pond_id == 2, Device.kind == "feeder")
             .order_by(DeviceAction.id.desc())
         ).first()
-        return devices.decide(db, action_id, approved, "Budi", at)
+        return devices.decide(db, action_id, "approve" if approved else "refuse", "Budi", at)
 
 
 def eat(at):
@@ -335,3 +335,89 @@ def test_dashboard_gets_the_device_status_and_the_log(client):
         "aerator",
         "Emergency rule",
     )
+
+
+def decide(answer, at=NOW, person="Budi"):
+    with Session(engine) as db, db.begin():
+        return devices.decide(db, log()[-1].id, answer, person, at)
+
+
+def state(at=NOW):
+    with Session(engine) as db:
+        return devices.aerator_state(db, 2, at)
+
+
+def test_switched_on_by_hand_is_noted_and_not_asked_again_for_an_hour():
+    open_alert()
+    devices.manage_all(NOW)
+    assert decide("by_hand").startswith("Noted: you switched the aerator on by hand.")
+    assert work()["aerator_until"] is None  # the app itself starts nothing
+    devices.manage_all(NOW + minutes(59))
+    assert statuses() == [("alert", "by_hand")]
+    assert log()[0].decided_by == "Budi"
+    devices.manage_all(NOW + minutes(60))
+    assert statuses() == [("alert", "by_hand"), ("alert", "asked")]
+
+
+def test_by_hand_can_still_be_noted_after_the_request_has_ended():
+    open_alert()
+    devices.manage_all(NOW)
+    devices.manage_all(NOW + minutes(15))
+    assert statuses() == [("alert", "expired")]
+    assert decide("by_hand", NOW + minutes(20)).startswith("Noted")
+    assert decide("by_hand", NOW + minutes(21)).startswith("Nothing to note")
+
+
+def test_emergency_still_starts_the_aerator_when_someone_said_it_is_on():
+    alert_id = open_alert()
+    devices.manage_all(NOW)
+    decide("by_hand")
+    update(Alert, alert_id, level="critical")
+    devices.manage_all(NOW + minutes(1))
+    assert statuses() == [("alert", "by_hand"), ("emergency", "approved")]
+
+
+def test_aerator_state_follows_what_really_happened():
+    assert state() is None  # never seen, so nothing is known
+    work()
+    assert state() == (False, "off")
+    alert_id = open_alert()
+    devices.manage_all(NOW)
+    assert state() == (False, "off, the app has asked a person to approve starting it")
+    decide("by_hand")
+    work(NOW + minutes(5))
+    assert state(NOW + minutes(5)) == (
+        True,
+        "on, a person said 5 minutes ago that they switched it on by hand",
+    )
+    update(Alert, alert_id, level="critical")
+    devices.manage_all(NOW + minutes(6))
+    assert state(NOW + minutes(6)) == (True, "starting now")
+    work(NOW + minutes(6))
+    work(NOW + minutes(18))
+    assert state(NOW + minutes(18)) == (True, "on, started 12 minutes ago by the emergency rule")
+    assert state(NOW + minutes(30)) is None  # offline
+
+
+def test_aerator_state_never_contains_a_name():
+    open_alert()
+    work()
+    devices.manage_all(NOW)
+    decide("approve", person="Budi Santoso")
+    work()
+    assert state() == (True, "on, started 0 minutes ago after a person approved")
+
+
+def test_critical_alert_counts_as_starting_before_the_rule_has_run():
+    work()
+    open_alert("critical")
+    assert state() == (True, "the emergency rule is starting it now")
+
+
+def test_dashboard_shows_that_it_was_switched_on_by_hand(client):
+    open_alert()
+    devices.manage_all(datetime.now(UTC))
+    decide("by_hand", datetime.now(UTC))
+    by_hand = {(d["pond_id"], d["kind"]): d["by_hand_at"] for d in client.get("/devices").json()}
+    assert by_hand.pop((2, "aerator")) is not None
+    assert set(by_hand.values()) == {None}

@@ -119,7 +119,7 @@ class Device(Base):
 class DeviceAction(Base):
     """One thing a device was asked to do: who decided, when, and what happened.
 
-    asked -> refused, expired, blocked or approved -> running -> done or failed
+    asked -> refused, expired, blocked, by_hand or approved -> running -> done or failed
     """
 
     __tablename__ = "device_actions"
@@ -187,3 +187,5 @@ class TelegramMessage(Base):
     buttons: Mapped[bool]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    action: Mapped[DeviceAction | None] = relationship()

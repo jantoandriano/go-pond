@@ -108,6 +108,8 @@ def handle_message(db: Session, message: dict, now: datetime) -> list[Action]:
 def buttons(message: TelegramMessage) -> dict:
     if message.action_id:
         row, row_id = [("Approve", "approve"), ("Refuse", "refuse")], message.action_id
+        if message.action.device.kind == "aerator":
+            row.append(("Already on", "by_hand"))
     else:
         row = [("Acknowledge", "ack"), ("Snooze 1h", "snooze"), ("Show 24h", "day")]
         row_id = message.alert_id
@@ -146,7 +148,9 @@ def day_summary(db: Session, alert: Alert, now: datetime) -> str:
 def handle_button(db: Session, query: dict, now: datetime) -> list[Action]:
     # Use the person who pressed, not the message: in a private chat both have the same id.
     chat = db.get(TelegramChat, query["from"]["id"])
-    match = re.fullmatch(r"(ack|snooze|day|approve|refuse):(\d{1,9})", query.get("data", ""))
+    match = re.fullmatch(
+        r"(ack|snooze|day|approve|refuse|by_hand):(\d{1,9})", query.get("data", "")
+    )
     if chat is None or match is None:
         return []
 
@@ -154,8 +158,8 @@ def handle_button(db: Session, query: dict, now: datetime) -> list[Action]:
     def answer(text: str) -> Action:
         return "answerCallbackQuery", {"callback_query_id": query["id"], "text": text}
 
-    if match[1] in ("approve", "refuse"):
-        text = devices.decide(db, int(match[2]), match[1] == "approve", chat.name, now)
+    if match[1] in ("approve", "refuse", "by_hand"):
+        text = devices.decide(db, int(match[2]), match[1], chat.name, now)
         # Also as a message, because the short answer disappears after a moment.
         return [answer(text), say(chat.id, text)]
 
