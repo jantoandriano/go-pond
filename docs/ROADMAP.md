@@ -8,7 +8,7 @@
       link Telegram with a one-time code and ignore unlinked users
 - [x] **4. Claude explanations:** likely cause and suggested action for each alert; mock mode
       without an API key; the basic alert still goes out if Claude fails
-- [ ] **5. Simulated devices:** one aerator and one feeder that affect the simulated pond;
+- [x] **5. Simulated devices:** one aerator and one feeder that affect the simulated pond;
       Telegram approval, limits and an action log
 - [ ] **6. Photo check:** send a fish photo to the bot, choose the pond, get possible
       conditions, visible signs and confidence; saved to the pond's history
@@ -37,6 +37,8 @@ Later: real hardware (ESP32, one temperature sensor, one relay), Bahasa Indonesi
 | Rules and the Telegram bot are separate processes | A Telegram failure can't stop the rules | Two more containers |
 | Linking codes come from a command, not the dashboard | The dashboard has no login, so anyone could link themselves | Less convenient |
 | Gemini as a free alternative to Claude | Anyone can try the app without paying | Two services to maintain, and Google may use free requests |
+| Devices ask for work every few seconds | They need no public address, and real hardware can replace the simulator | A command takes a few seconds to arrive |
+| A meal is handed out once, and counts as given if it is not confirmed | Overfeeding harms the pond more than one missed meal | A lost answer can mean a missed meal |
 | AI uses its own knowledge for now | Faster to build | Common but wrong advice is possible, so each explanation says it is unchecked |
 | AI picks steps from a fixed list, without amounts | A wrong dose or feeding rate can kill fish | Less specific advice |
 
@@ -46,7 +48,9 @@ Later: real hardware (ESP32, one temperature sensor, one relay), Bahasa Indonesi
   says aerating or flushing a pond does little against ammonia
 - Harder test incidents, checked by a fish farming expert, and the same test with Claude. See the
   [first results](../backend/evals/results/2026-12-16-gemini.md)
-- Sources for tilapia and catfish feeding rates
+- Feeding rates for catfish, and a pond source for when to stop feeding tilapia: the current one is
+  about tanks
+- A source for how long an aerator should run. 60 minutes is our own choice
 - A final, published source for catfish limits: one of the current ones is a draft standard
 - A dataset with usable ammonia readings
 - The photo dataset in [data/README.md](../data/README.md) has not been checked yet

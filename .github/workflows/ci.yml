@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
-      - run: docker compose up --build --detach --wait --wait-timeout 180 backend frontend alerts telegram explain
+      - run: docker compose up --build --detach --wait --wait-timeout 180 backend frontend alerts devices telegram explain
       - run: curl --fail http://localhost:3000
       - name: No service has crashed
         run: |
