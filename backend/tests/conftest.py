@@ -26,7 +26,12 @@ def migrated():
 
 
 @pytest.fixture
-def client():
+def clean():
+    tables = "readings, alerts, telegram_messages, telegram_chats, telegram_codes"
     with engine.begin() as conn:
-        conn.execute(text("truncate readings"))
+        conn.execute(text(f"truncate {tables}"))
+
+
+@pytest.fixture
+def client(clean):
     return TestClient(app, headers={"X-Device-Key": "test-key"})

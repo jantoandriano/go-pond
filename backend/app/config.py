@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     db_password: str
     db_name: str = "gopond"
     device_key: str
+    telegram_bot_token: str = ""
 
 
 settings = Settings()

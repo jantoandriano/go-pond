@@ -3,7 +3,7 @@
 ## Milestones
 - [x] **1. Foundation:** database, readings API, simulator, basic dashboard, CI
 - [x] **2. Real data and charts:** replay a real dataset with `source="replay"`; history charts
-- [ ] **3. Alerts and Telegram:** rules per species with cited thresholds; one message per
+- [x] **3. Alerts and Telegram:** rules per species with cited thresholds; one message per
       incident, then only if it worsens or recovers; Acknowledge / Snooze / Show 24h buttons;
       link Telegram with a one-time code and ignore unlinked users
 - [ ] **4. Claude explanations:** likely cause and suggested action for each alert; mock mode
@@ -33,9 +33,12 @@ Later: real hardware (ESP32, one temperature sensor, one relay) and Bahasa Indon
 | Replay catfish, not tilapia | Both tilapia datasets failed our checks: see [data/README.md](../data/README.md) | Two species, so two sets of thresholds |
 | Replay shifts dates but keeps clock times | Day and night patterns stay true, and the original time is stored | The ten recorded days repeat, with a jump at the restart |
 | Charts use averages with lowest and highest values | A full day of readings is too many to send | Single readings are not shown |
+| Rules use the median of the last 10 minutes | Short spikes and sensor noise don't raise alerts | An alert comes a few minutes later |
+| Rules and the Telegram bot are separate processes | A Telegram failure can't stop the rules | Two more containers |
+| Linking codes come from a command, not the dashboard | The dashboard has no login, so anyone could link themselves | Less convenient |
 
 ## Open questions
-- Sources for tilapia and catfish alert thresholds and feeding rates
-- How alerts should treat the replayed oxygen sensor, which is noisy
+- Sources for tilapia and catfish feeding rates
+- A final, published source for catfish limits: one of the current ones is a draft standard
 - A dataset with usable ammonia readings
 - The photo dataset in [data/README.md](../data/README.md) has not been checked yet

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getJson, METRICS, SOURCES, type Pond, type Reading, type Source } from "./api";
+import { getJson, METRICS, SOURCES, type Alert, type Pond, type Reading, type Source } from "./api";
 import { AutoRefresh } from "./auto-refresh";
 import { ReplayCredit } from "./replay-credit";
 
@@ -11,15 +11,38 @@ const STALE_AFTER_SECONDS: Record<Source, number> = { synthetic: 60, replay: 300
 // The replayed dataset has no usable pH or ammonia, so a missing value is not a sensor fault.
 const NOT_IN_REPLAY = ["ph", "ammonia_mg_l"];
 
-function age({ recorded_at, source }: Reading) {
-  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(recorded_at)) / 1000));
+function ago(iso: string) {
+  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
   const text =
     seconds < 60
       ? `${seconds}s ago`
       : seconds < 3600
         ? `${Math.floor(seconds / 60)} min ago`
         : `${Math.floor(seconds / 3600)} h ago`;
+  return { seconds, text };
+}
+
+function age({ recorded_at, source }: Reading) {
+  const { seconds, text } = ago(recorded_at);
   return { text, stale: seconds > STALE_AFTER_SECONDS[source] };
+}
+
+const LEVELS = { warning: "Warning", critical: "Critical" };
+
+function AlertLine({ alert }: { alert: Alert }) {
+  return (
+    <div className={alert.resolved_at ? "alert" : `alert ${alert.level}`}>
+      <strong>
+        {alert.resolved_at ? "Over" : LEVELS[alert.level]}: {alert.title}
+      </strong>
+      <p>{alert.detail}</p>
+      <p>
+        Started {ago(alert.opened_at).text}
+        {alert.resolved_at && `, over ${ago(alert.resolved_at).text}`}
+        {alert.acknowledged_by && `. Seen by ${alert.acknowledged_by}`}
+      </p>
+    </div>
+  );
 }
 
 /** The dataset's own clock has no time zone, so show it exactly as recorded. */
@@ -31,7 +54,7 @@ function originalTime(iso: string) {
   });
 }
 
-function PondCard({ pond }: { pond: Pond }) {
+function PondCard({ pond, alerts }: { pond: Pond; alerts: Alert[] }) {
   const { latest } = pond;
   const updated = latest && age(latest);
   return (
@@ -42,6 +65,9 @@ function PondCard({ pond }: { pond: Pond }) {
         </h2>
         <span>{pond.species}</span>
       </header>
+      {alerts.map((alert) => (
+        <AlertLine key={alert.id} alert={alert} />
+      ))}
       {latest && updated ? (
         <>
           <dl>
@@ -80,7 +106,11 @@ function PondCard({ pond }: { pond: Pond }) {
 }
 
 export default async function Home() {
-  const ponds = await getJson<Pond[]>("/ponds");
+  const [ponds, alerts] = await Promise.all([
+    getJson<Pond[]>("/ponds"),
+    getJson<Alert[]>("/alerts"),
+  ]);
+  const over = alerts?.filter((alert) => alert.resolved_at) ?? [];
   return (
     <main>
       <AutoRefresh seconds={5} />
@@ -89,9 +119,25 @@ export default async function Home() {
         <>
           <div className="grid">
             {ponds.map((pond) => (
-              <PondCard key={pond.id} pond={pond} />
+              <PondCard
+                key={pond.id}
+                pond={pond}
+                alerts={alerts?.filter((a) => a.pond_id === pond.id && !a.resolved_at) ?? []}
+              />
             ))}
           </div>
+          {!alerts && <p role="alert">Can&apos;t load alerts. Retrying every 5 seconds.</p>}
+          {over.length > 0 && (
+            <section className="past">
+              <h2>Past alerts, last 7 days</h2>
+              {over.map((alert) => (
+                <div key={alert.id}>
+                  <Link href={`/ponds/${alert.pond_id}`}>{alert.pond_name}</Link>
+                  <AlertLine alert={alert} />
+                </div>
+              ))}
+            </section>
+          )}
           {ponds.some((pond) => pond.latest?.source === "replay") && <ReplayCredit />}
         </>
       ) : (
