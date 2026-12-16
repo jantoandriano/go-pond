@@ -21,7 +21,7 @@ function status({ kind, last_seen_at, active }: Device) {
   if (!active) return kind === "aerator" ? "Off" : "Ready";
   if (active.status === "running" && active.ends_at) {
     const minutes = Math.ceil((Date.parse(active.ends_at) - Date.now()) / 60_000);
-    return `On, at most ${Math.max(minutes, 0)} min left`;
+    return `On, ${Math.max(minutes, 0)} min left`;
   }
   return RESULTS[active.status];
 }

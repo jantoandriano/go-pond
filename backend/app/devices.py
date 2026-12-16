@@ -196,8 +196,10 @@ def manage_aerator(db: Session, device: Device, now: datetime) -> None:
     pond = device.pond.name
 
     if action and action.status == "running":
-        if alert is None or action.ends_at <= now:
-            finish(action, "done", now, "Oxygen is back to normal." if alert is None else None)
+        # Not stopped early when oxygen recovers: the cause may still be there, and then the
+        # aerator would keep switching on and off.
+        if action.ends_at <= now:
+            finish(action, "done", now)
             action = None
     elif action and action.status == "approved" and now - action.decided_at >= NO_RESPONSE:
         finish(action, "failed", now, "The aerator did not respond.")
@@ -207,7 +209,9 @@ def manage_aerator(db: Session, device: Device, now: datetime) -> None:
         if alert is None:
             finish(action, "expired", now, "Oxygen is back to normal.")
         elif alert.level == "critical":
-            finish(action, "expired", now, "Oxygen became critical, so nobody was asked.")
+            finish(
+                action, "expired", now, "Oxygen became critical, so the emergency rule took over."
+            )
             action = None
         elif now - action.created_at >= REQUEST_EXPIRES:
             finish(action, "expired", now, "Nobody answered in time.")
@@ -239,7 +243,7 @@ def manage_aerator(db: Session, device: Device, now: datetime) -> None:
         queue(
             db,
             f"🔴 {pond}: starting the aerator without asking, because oxygen is critical. "
-            "It runs for up to 60 minutes.\nSimulated device",
+            "It runs for 60 minutes.\nSimulated device",
             now,
         )
         return
@@ -254,7 +258,7 @@ def manage_aerator(db: Session, device: Device, now: datetime) -> None:
     db.flush()
     queue(
         db,
-        f"❓ {pond}: run the aerator for up to 60 minutes? Oxygen is too low.\n"
+        f"❓ {pond}: run the aerator for 60 minutes? Oxygen is too low.\n"
         "This request ends in 15 minutes.\nSimulated device",
         now,
         buttons=True,

@@ -45,7 +45,7 @@ for the tilapia in the simulated ponds.
 |---|---|---|
 | Start the aerator without asking | When the oxygen alert is critical | Keep ponds above 1 mg/L [1] |
 | Ask a person to start the aerator | When the oxygen alert is a warning | No extra growth above 2.0 to 2.5 mg/L [1] |
-| Longest aerator run | 60 minutes, then check again | **Our own choice, no source** |
+| Length of an aerator run | 60 minutes, then check again | **Our own choice, no source** |
 | No feeding | Oxygen below 3 mg/L | Stop feeding below 3.0 ppm [5] |
 | Smaller meal | Oxygen from 3 to 5 mg/L | Reduce feeding from 3.0 to 5.0 ppm [5]. It does not say by how much. Half is our own choice |
 | No feeding | Open ammonia alert | Reduce or stop feeding while ammonia stays high [5] |

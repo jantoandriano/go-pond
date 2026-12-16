@@ -123,14 +123,16 @@ def test_unanswered_request_expires_and_is_asked_again_after_an_hour():
     assert log()[1].created_at == NOW + minutes(75)
 
 
-def test_aerator_stops_when_the_alert_is_over():
+def test_aerator_finishes_its_hour_when_oxygen_recovers_sooner():
     alert_id = open_alert("critical")
     devices.manage_all(NOW)
     work()
     update(Alert, alert_id, resolved_at=NOW + minutes(20))
     devices.manage_all(NOW + minutes(20))
+    assert work(NOW + minutes(59))["aerator_until"] == NOW + minutes(60)
+    devices.manage_all(NOW + minutes(60))
     assert statuses() == [("emergency", "done")]
-    assert work(NOW + minutes(20))["aerator_until"] is None
+    assert work(NOW + minutes(60))["aerator_until"] is None
 
 
 def test_emergency_continues_when_an_hour_was_not_enough():
