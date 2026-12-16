@@ -105,16 +105,22 @@ def test_rejected_answer_is_saved_with_its_reason_but_not_sent(linked, monkeypat
     assert not explain.explain_next(NOW + timedelta(minutes=5))
 
 
-def test_outage_is_retried_three_times(linked, monkeypatch):
+def test_outage_is_retried_with_longer_and_longer_waits(linked, monkeypatch):
     add_alert()
     monkeypatch.setattr(ai, "ask", failing(ai.AiError("APIConnectionError", True)))
-    assert explain.explain_next(NOW)
-    assert not explain.explain_next(NOW + timedelta(seconds=30))
+    tried = [m for m in range(0, 120) if explain.explain_next(NOW + timedelta(minutes=m))]
+    assert tried == [0, 1, 4, 14, 44]
+    assert saved() == [("warning", "failed", 5)]
+
+
+def test_explanation_arrives_after_an_outage(linked, monkeypatch):
+    add_alert()
+    with monkeypatch.context() as outage:
+        outage.setattr(ai, "ask", failing(ai.AiError("Error 503", True)))
+        explain.explain_next(NOW)
     assert explain.explain_next(NOW + timedelta(minutes=1))
-    assert saved() == [("warning", "retry", 2)]
-    assert explain.explain_next(NOW + timedelta(minutes=2))
-    assert saved() == [("warning", "failed", 3)]
-    assert not explain.explain_next(NOW + timedelta(minutes=10))
+    assert saved() == [("warning", "ok", 2)]
+    assert len(messages()) == 1
 
 
 def test_wrong_key_is_not_retried(monkeypatch):

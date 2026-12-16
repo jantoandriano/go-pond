@@ -18,8 +18,9 @@ from app.db import engine
 from app.models import Alert, AlertExplanation
 
 CHECK_EVERY_SECONDS = 10
-MAX_ATTEMPTS = 3
-RETRY_AFTER = timedelta(minutes=1)
+# Waiting time before each new try. Free AI services can be overloaded for a while, and an
+# explanation is still useful as long as the problem lasts.
+RETRY_AFTER = [timedelta(minutes=m) for m in (1, 3, 10, 30)]
 TOO_OLD = timedelta(hours=1)  # after a long stop, do not pay to explain old news
 MAX_PER_DAY = 50  # keeps a fault from running up a bill
 
@@ -34,7 +35,12 @@ def next_alert(db: Session, now: datetime) -> Alert | None:
             Alert.resolved_at.is_(None),
             or_(
                 done.id.is_(None) & (Alert.level_since > now - TOO_OLD),
-                (done.status == "retry") & (done.updated_at <= now - RETRY_AFTER),
+                *(
+                    (done.status == "retry")
+                    & (done.attempts == tries)
+                    & (done.updated_at <= now - wait)
+                    for tries, wait in enumerate(RETRY_AFTER, 1)
+                ),
             ),
         )
         .order_by(Alert.level != "critical", Alert.id)
@@ -83,7 +89,7 @@ def explain_next(now: datetime) -> bool:
             )
             db.add(row)
         row.attempts += 1
-        if status == "retry" and row.attempts >= MAX_ATTEMPTS:
+        if status == "retry" and row.attempts > len(RETRY_AFTER):
             status = "failed"
         row.status, row.reason, row.updated_at = status, reason and reason[:200], now
         if answer:
