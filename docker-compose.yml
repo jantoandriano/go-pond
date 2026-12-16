@@ -32,6 +32,16 @@ services:
     depends_on:
       backend: { condition: service_healthy }
 
+  explain:
+    build: ./backend
+    command: ["python", "-m", "app.explain"]
+    environment:
+      <<: *backend-env
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      TIME_ZONE: ${REPLAY_TZ:-Asia/Jakarta}
+    depends_on:
+      backend: { condition: service_healthy }
+
   telegram:
     build: ./backend
     command: ["python", "-m", "app.telegram"]

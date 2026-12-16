@@ -81,7 +81,7 @@ def test_replay_needs_its_original_time_and_only_replay_has_one(client):
 
 def test_alerts_lists_open_first_and_leaves_out_old_ones(client):
     now = datetime.now(UTC)
-    common = {"pond_id": 1, "source": "synthetic", "level": "warning"}
+    common = {"pond_id": 1, "source": "synthetic", "level": "warning", "level_since": now}
     oxygen = {"metric": "dissolved_oxygen_mg_l", "kind": "low", "value": 2.0, "limit": 2.5}
     with Session(engine) as db, db.begin():
         db.add_all(

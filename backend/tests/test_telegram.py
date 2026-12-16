@@ -52,6 +52,7 @@ def open_alert(**changes):
         "value": 2.0,
         "limit": 2.5,
         "opened_at": NOW,
+        "level_since": NOW,
         **changes,
     }
     with Session(engine, expire_on_commit=False) as db, db.begin():

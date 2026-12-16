@@ -10,9 +10,9 @@ import anthropic
 from pydantic import BaseModel, ValidationError
 
 from app.config import settings
+from app.wording import EXAMPLE
 
 MODEL = "claude-opus-5-5"
-EXAMPLE = "example"  # stored as the model name when there is no API key
 
 Action = Literal[
     "check_fish", "check_sensor", "measure_again", "run_aerator", "pause_feeding", "ask_expert"

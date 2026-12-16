@@ -28,7 +28,8 @@ def context(source="device", hours=3, readings=None, **alert):
     opened = NOW - timedelta(minutes=5)
     with Session(engine) as db, db.begin():
         db.execute(insert(Reading), rows)
-        row = Alert(**{"pond_id": 1, "source": source, "opened_at": opened, **values, **alert})
+        times = {"opened_at": opened, "level_since": opened}
+        row = Alert(**{"pond_id": 1, "source": source, **times, **values, **alert})
         db.add(row)
         db.flush()
         return build_context(db, row, NOW)
@@ -82,7 +83,7 @@ def test_other_sources_are_not_mixed_in():
 
 
 def test_counts_earlier_alerts_and_lists_other_open_ones():
-    common = {"pond_id": 1, "source": "device", "level": "warning"}
+    common = {"pond_id": 1, "source": "device", "level": "warning", "level_since": NOW}
     with Session(engine) as db, db.begin():
         for days in (2, 4, 9):
             at = NOW - timedelta(days=days)
