@@ -8,7 +8,6 @@ import json
 from typing import Literal
 
 import anthropic
-import httpx
 import httpx2
 from google import genai
 from google.genai import errors, types
@@ -167,7 +166,7 @@ def ask_gemini(facts: dict) -> Answer:
     except errors.APIError as error:
         can_retry = error.code == 429 or error.code >= 500
         raise AiError(f"Error {error.code}: {mask(error.message, key)}", can_retry) from None
-    except (OSError, httpx2.HTTPError, httpx.HTTPError) as error:
+    except (OSError, httpx2.HTTPError) as error:
         raise AiError(type(error).__name__, True) from None
 
     finish = response.candidates[0].finish_reason if response.candidates else None

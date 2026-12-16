@@ -43,3 +43,8 @@ jobs:
       - run: cp .env.example .env
       - run: docker compose up --build --detach --wait --wait-timeout 180 backend frontend alerts telegram explain
       - run: curl --fail http://localhost:3000
+      - name: No service has crashed
+        run: |
+          sleep 10
+          docker compose ps --all
+          test -z "$(docker compose ps --all --status exited --status restarting --quiet)"

@@ -124,6 +124,8 @@ def gemini(monkeypatch):
 
     def respond(request):
         state["requests"].append((str(request.url), json.loads(request.content)))
+        if state["status"] is None:
+            raise httpx2.ConnectError("no internet")
         if state["status"] != 200:
             error = {"code": state["status"], "message": "Quota g-SECRET", "status": "X"}
             return httpx2.Response(state["status"], json={"error": error})
@@ -160,6 +162,7 @@ def test_gemini_gets_the_same_instructions_and_format(gemini):
         ({"status": 400}, False),
         ({"status": 429}, True),
         ({"status": 503}, True),
+        ({"status": None}, True),
         ({"text": "{}"}, False),
         ({"text": "not json"}, False),
         ({"finish": "MAX_TOKENS"}, False),
