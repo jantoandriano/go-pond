@@ -17,6 +17,7 @@ services:
       DB_HOST: db
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DEVICE_KEY: ${DEVICE_KEY:?Copy .env.example to .env first}
+      TIME_ZONE: ${REPLAY_TZ:-Asia/Jakarta}
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       db: { condition: service_healthy }
@@ -35,9 +36,7 @@ services:
   devices:
     build: ./backend
     command: ["python", "-m", "app.devices"]
-    environment:
-      <<: *backend-env
-      TIME_ZONE: ${REPLAY_TZ:-Asia/Jakarta}
+    environment: *backend-env
     depends_on:
       backend: { condition: service_healthy }
 
@@ -48,7 +47,6 @@ services:
       <<: *backend-env
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      TIME_ZONE: ${REPLAY_TZ:-Asia/Jakarta}
     depends_on:
       backend: { condition: service_healthy }
 

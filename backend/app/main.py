@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app import devices, wording
 from app.config import settings
 from app.db import get_session
-from app.models import METRICS, Alert, AlertExplanation, Pond, Reading
+from app.models import METRICS, Alert, AlertExplanation, DeviceAction, Pond, Reading
 from app.schemas import (
     AlertOut,
     CauseOut,
@@ -58,6 +58,17 @@ def device_work(pond_id: int, db: Db) -> WorkOut:
     work = devices.take_work(db, pond_id, datetime.now(UTC))
     db.commit()
     return WorkOut(**work)
+
+
+@app.post("/device-actions/{action_id}/done", dependencies=[Depends(require_device_key)])
+def action_done(action_id: int, db: Db) -> dict[str, str]:
+    """The feeder confirms a meal. Confirming twice is harmless."""
+    action = db.get(DeviceAction, action_id, with_for_update=True)
+    if action is None:
+        raise HTTPException(404, "Action not found")
+    devices.report_done(db, action, datetime.now(UTC))
+    db.commit()
+    return {"status": action.status}
 
 
 @app.get("/ponds")

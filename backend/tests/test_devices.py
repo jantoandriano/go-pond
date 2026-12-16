@@ -2,13 +2,20 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app import devices
 from app.db import engine
 from app.main import app
-from app.models import Alert, Device, DeviceAction, TelegramChat, TelegramMessage
+from app.models import (
+    Alert,
+    Device,
+    DeviceAction,
+    Reading,
+    TelegramChat,
+    TelegramMessage,
+)
 
 NOW = datetime(2026, 12, 16, 3, 0, tzinfo=UTC)
 OXYGEN = "dissolved_oxygen_mg_l"
@@ -158,3 +165,154 @@ def test_work_needs_the_device_key(client):
     assert client.post("/ponds/999/device-work").status_code == 404
     wrong = client.post("/ponds/2/device-work", headers={"X-Device-Key": "wrong"})
     assert wrong.status_code == 401
+
+
+MORNING = datetime(2026, 12, 16, 1, 0, tzinfo=UTC)  # 08:00 in Jakarta
+HOUR = timedelta(hours=1)
+
+
+def readings(until=MORNING, oxygen=6.0, pond_id=2):
+    rows = [
+        {
+            "pond_id": pond_id,
+            "source": "synthetic",
+            "recorded_at": until - minutes(m),
+            OXYGEN: oxygen,
+        }
+        for m in range(0, 15)
+    ]
+    with Session(engine) as db, db.begin():
+        db.execute(insert(Reading), rows)
+
+
+def feeder_log(pond_id=2):
+    with Session(engine) as db:
+        rows = db.scalars(
+            select(DeviceAction)
+            .join(Device)
+            .where(Device.pond_id == pond_id, Device.kind == "feeder")
+            .order_by(DeviceAction.id)
+        ).all()
+        return [(a.status, a.grams) for a in rows]
+
+
+def answer(approved, at):
+    with Session(engine) as db, db.begin():
+        action_id = db.scalars(
+            select(DeviceAction.id)
+            .join(Device)
+            .where(Device.pond_id == 2, Device.kind == "feeder")
+            .order_by(DeviceAction.id.desc())
+        ).first()
+        return devices.decide(db, action_id, approved, "Budi", at)
+
+
+def eat(at):
+    """Asks, approves, hands out and confirms one meal."""
+    devices.manage_all(at)
+    answer(True, at)
+    action_id = work(at)["feed"]["action_id"]
+    with Session(engine) as db, db.begin():
+        devices.report_done(db, db.get_one(DeviceAction, action_id), at)
+
+
+def test_meal_is_asked_for_once_per_mealtime():
+    readings()
+    devices.manage_all(MORNING - minutes(1))
+    assert feeder_log() == []
+    for minute in range(0, 30, 5):
+        devices.manage_all(MORNING + minutes(minute))
+    assert feeder_log() == [("expired", 1500)]
+    devices.manage_all(MORNING + minutes(31))
+    assert len(feeder_log()) == 1
+
+
+def test_meal_is_given_once_even_if_the_device_asks_again():
+    readings()
+    devices.manage_all(MORNING)
+    assert work(MORNING)["feed"] is None  # not approved yet
+    answer(True, MORNING)
+    assert work(MORNING)["feed"]["grams"] == 1500
+    assert work(MORNING)["feed"] is None
+    assert feeder_log() == [("running", 1500)]
+
+
+def test_low_oxygen_halves_or_blocks_the_meal():
+    readings(oxygen=4.0)
+    readings(oxygen=2.9, pond_id=1)
+    devices.manage_all(MORNING)
+    assert feeder_log() == [("asked", 750)]
+    assert feeder_log(pond_id=1) == [("blocked", 750)]
+    texts = [m.text for m in messages()]
+    assert any("Pond 2: give 750 g of feed? This is half a meal" in t for t in texts)
+    assert any("Pond 1: no meal. Oxygen is 2.90 mg/L." in t for t in texts)
+
+
+def test_no_meal_when_oxygen_is_unknown_or_ammonia_is_high():
+    devices.manage_all(MORNING)  # no readings at all
+    assert feeder_log()[0][0] == "blocked"
+    readings(pond_id=1)
+    open_alert(pond_id=1, metric="ammonia_mg_l", kind="high")
+    with Session(engine) as db, db.begin():
+        feeder = db.scalar(select(Device).where(Device.pond_id == 1, Device.kind == "feeder"))
+        assert devices.ask_for_meal(db, feeder, MORNING).reason == "Ammonia is too high."
+
+
+def test_approval_does_not_override_the_limits():
+    readings()
+    devices.manage_all(MORNING)
+    readings(until=MORNING + minutes(10), oxygen=1.0)
+    reply = answer(True, MORNING + minutes(10))
+    assert reply.startswith("Not allowed now, so nothing was started. Oxygen is 1.00 mg/L.")
+    assert feeder_log() == [("blocked", 1500)]
+
+
+def test_limits_are_checked_again_after_the_approval():
+    readings()
+    devices.manage_all(MORNING)
+    answer(True, MORNING)
+    readings(until=MORNING + minutes(10), oxygen=1.0)
+    assert work(MORNING + minutes(10))["feed"] is None
+    assert feeder_log() == [("blocked", 1500)]
+
+
+def test_two_meals_a_day_and_never_a_third():
+    readings()
+    eat(MORNING)
+    readings(until=MORNING + 8 * HOUR)
+    eat(MORNING + 8 * HOUR)
+    assert feeder_log() == [("done", 1500), ("done", 1500)]
+
+    evening = MORNING + 13 * HOUR
+    readings(until=evening)
+    with Session(engine) as db, db.begin():
+        feeder = db.scalar(select(Device).where(Device.pond_id == 2, Device.kind == "feeder"))
+        assert "in one day" in devices.ask_for_meal(db, feeder, evening).reason
+
+    next_day = MORNING + 24 * HOUR
+    readings(until=next_day)
+    devices.manage_all(next_day)
+    assert feeder_log()[-1] == ("asked", 1500)
+
+
+def test_unconfirmed_meal_counts_as_given():
+    readings()
+    devices.manage_all(MORNING)
+    answer(True, MORNING)
+    work(MORNING)
+    devices.manage_all(MORNING + minutes(2))
+    assert feeder_log() == [("failed", 1500)]
+    assert "counts as given" in messages()[-1].text
+    later = MORNING + HOUR
+    readings(until=later)
+    with Session(engine) as db, db.begin():
+        feeder = db.scalar(select(Device).where(Device.pond_id == 2, Device.kind == "feeder"))
+        assert "less than 4 hours ago" in devices.ask_for_meal(db, feeder, later).reason
+
+
+def test_confirming_twice_or_something_unknown_is_harmless(client):
+    readings()
+    eat(MORNING)
+    done = [a.id for a in log() if a.status == "done"]
+    assert client.post(f"/device-actions/{done[0]}/done").json() == {"status": "done"}
+    assert client.post("/device-actions/999999/done").status_code == 404

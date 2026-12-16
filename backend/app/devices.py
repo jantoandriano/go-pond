@@ -1,21 +1,33 @@
 """Decides what the aerators and feeders may do, and keeps the log.
 
 A person approves every action, except when oxygen is critical: then a fixed rule starts the
-aerator at once. AI has no part in this. Runs as its own process:
+aerator at once. AI has no part in this.
 
-  python -m app.devices
+  python -m app.devices            run the rules and the feeding schedule
+  python -m app.devices feed 2     ask for a meal in Pond 2 now, instead of at the next mealtime
 """
 
+import sys
 import time
 from datetime import UTC, datetime, timedelta
+from datetime import time as clock
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.alerts import recent_values
+from app.config import settings
 from app.db import engine
-from app.device_rules import AERATOR_RUN
-from app.models import Alert, Device, DeviceAction
+from app.device_rules import (
+    AERATOR_RUN,
+    FULL_MEAL_FROM,
+    daily_feed_grams,
+    meal_grams,
+    why_not_feed,
+)
+from app.models import Alert, Device, DeviceAction, Pond
 from app.outbox import queue
 
 CHECK_EVERY_SECONDS = 10
@@ -24,6 +36,8 @@ NO_RESPONSE = timedelta(minutes=2)  # devices ask for work every few seconds
 ASK_AGAIN = timedelta(minutes=60)  # after a refused or unanswered request
 TRY_AGAIN = timedelta(minutes=10)  # after a device did not respond
 EMERGENCY_RULE = "Emergency rule"
+MEALTIMES = (clock(8), clock(16))  # local time, one for each of the MEALS_PER_DAY
+MEALTIME_LASTS = timedelta(minutes=30)  # if the app was off for longer, the meal is skipped
 
 
 def active_action(db: Session, device: Device) -> DeviceAction | None:
@@ -57,7 +71,89 @@ def take_work(db: Session, pond_id: int, now: datetime) -> dict:
                 action.ends_at = now + AERATOR_RUN
             if action.status == "running" and action.ends_at > now:
                 work["aerator_until"] = action.ends_at
+        elif action.status == "approved":
+            # Checked again, because the pond may have changed since the approval.
+            if reason := why_not_now(db, device, action.grams, now):
+                block(db, action, reason, now)
+            else:
+                action.status, action.started_at = "running", now
+                work["feed"] = {"action_id": action.id, "grams": action.grams}
     return work
+
+
+def report_done(db: Session, action: DeviceAction, now: datetime) -> None:
+    if action.device.kind == "feeder" and action.status == "running":
+        finish(action, "done", now)
+
+
+def oxygen_now(db: Session, pond_id: int, now: datetime) -> float | None:
+    """The same 10-minute median the alerts use. None when it is not known."""
+    recent = recent_values(db, pond_id, now)
+    return recent.medians["dissolved_oxygen_mg_l"] if recent and recent.complete else None
+
+
+def why_not_now(db: Session, device: Device, grams: int, now: datetime) -> str | None:
+    """Every feeding limit, checked against the pond as it is now."""
+    midnight = datetime.combine(
+        now.astimezone(ZoneInfo(settings.time_zone)).date(), clock(), ZoneInfo(settings.time_zone)
+    )
+    started = select(DeviceAction).where(
+        DeviceAction.device_id == device.id, DeviceAction.started_at.is_not(None)
+    )
+    # A meal that was never confirmed counts too, because the fish may have had it.
+    today = db.scalars(started.where(DeviceAction.started_at >= midnight)).all()
+    last = db.scalar(started.order_by(DeviceAction.started_at.desc()).limit(1))
+    ammonia_alert = db.scalar(
+        select(func.count()).where(
+            Alert.pond_id == device.pond_id,
+            Alert.metric == "ammonia_mg_l",
+            Alert.kind == "high",
+            Alert.resolved_at.is_(None),
+        )
+    )
+    pond = device.pond
+    return why_not_feed(
+        grams=grams,
+        daily_grams=daily_feed_grams(pond.fish_count, pond.average_weight_g),
+        oxygen=oxygen_now(db, pond.id, now),
+        ammonia_alert=ammonia_alert > 0,
+        given_today=sum(a.grams for a in today),
+        last_meal=last.started_at if last else None,
+        now=now,
+    )
+
+
+def block(db: Session, action: DeviceAction, reason: str, now: datetime) -> None:
+    finish(action, "blocked", now, reason)
+    queue(db, f"🍽 {action.device.pond.name}: no meal. {reason}\nSimulated device", now)
+
+
+def ask_for_meal(db: Session, device: Device, now: datetime) -> DeviceAction | None:
+    """None when the feeder is still busy with another request."""
+    if active_action(db, device):
+        return None
+    pond = device.pond
+    oxygen = oxygen_now(db, pond.id, now)
+    daily = daily_feed_grams(pond.fish_count, pond.average_weight_g)
+    grams = meal_grams(daily, FULL_MEAL_FROM if oxygen is None else oxygen)
+    action = DeviceAction(
+        device=device, trigger="schedule", status="asked", grams=grams, created_at=now
+    )
+    db.add(action)
+    db.flush()
+    if reason := why_not_now(db, device, grams, now):
+        block(db, action, reason, now)
+        return action
+    smaller = " This is half a meal, because oxygen is low." if oxygen < FULL_MEAL_FROM else ""
+    queue(
+        db,
+        f"❓ {pond.name}: give {grams:,} g of feed?{smaller}\n"
+        "This request ends in 15 minutes.\nSimulated device",
+        now,
+        buttons=True,
+        action_id=action.id,
+    )
+    return action
 
 
 def decide(db: Session, action_id: int, approved: bool, person: str, now: datetime) -> str:
@@ -75,6 +171,10 @@ def decide(db: Session, action_id: int, approved: bool, person: str, now: dateti
     if not approved:
         finish(action, "refused", now)
         return "Refused. Nothing will be started."
+    if action.device.kind == "feeder":
+        if reason := why_not_now(db, action.device, action.grams, now):
+            finish(action, "blocked", now, reason)
+            return f"Not allowed now, so nothing was started. {reason}"
     action.status = "approved"
     return f"Approved. The {action.device.kind} starts within a few seconds."
 
@@ -162,6 +262,35 @@ def manage_aerator(db: Session, device: Device, now: datetime) -> None:
     )
 
 
+def manage_feeder(db: Session, device: Device, now: datetime) -> None:
+    action = active_action(db, device)
+    pond = device.pond.name
+    if action and action.status == "asked" and now - action.created_at >= REQUEST_EXPIRES:
+        finish(action, "expired", now, "Nobody answered in time.")
+    elif action and action.status == "approved" and now - action.decided_at >= NO_RESPONSE:
+        finish(action, "failed", now, "The feeder did not respond. The fish got nothing.")
+        queue(db, f"🟠 {pond}: the feeder did not respond. The fish got nothing.", now)
+    elif action and action.status == "running" and now - action.started_at >= NO_RESPONSE:
+        finish(action, "failed", now, "The feeder did not confirm the meal.")
+        queue(
+            db,
+            f"🟠 {pond}: the feeder did not confirm the meal. Check the feeder. "
+            "The meal counts as given.",
+            now,
+        )
+    db.flush()
+
+    zone = ZoneInfo(settings.time_zone)
+    for mealtime in MEALTIMES:
+        starts = datetime.combine(now.astimezone(zone).date(), mealtime, zone)
+        if starts <= now < starts + MEALTIME_LASTS:
+            handled = select(func.count()).where(
+                DeviceAction.device_id == device.id, DeviceAction.created_at >= starts
+            )
+            if not db.scalar(handled):
+                ask_for_meal(db, device, now)
+
+
 def manage_all(now: datetime) -> None:
     with Session(engine) as db:
         devices = db.execute(select(Device.id, Device.kind).order_by(Device.id)).all()
@@ -169,13 +298,34 @@ def manage_all(now: datetime) -> None:
         # One device at a time, so a failure in one does not stop the others.
         try:
             with Session(engine) as db, db.begin():
-                if kind == "aerator":
-                    manage_aerator(db, db.get_one(Device, device_id), now)
+                manage = manage_aerator if kind == "aerator" else manage_feeder
+                manage(db, db.get_one(Device, device_id), now)
         except SQLAlchemyError as error:
             print(f"Could not manage device {device_id}: {type(error).__name__}", flush=True)
 
 
+def ask_now(pond_number: str) -> None:
+    """For trying the feeder without waiting for a mealtime. All limits still apply."""
+    with Session(engine) as db, db.begin():
+        device = db.scalar(
+            select(Device)
+            .join(Pond)
+            .where(Pond.name == f"Pond {pond_number}", Device.kind == "feeder")
+        )
+        if device is None:
+            raise SystemExit(f"Pond {pond_number} has no feeder.")
+        action = ask_for_meal(db, device, datetime.now(UTC))
+        if action is None:
+            print("The feeder is still busy with another request.")
+        elif action.status == "blocked":
+            print(f"Not allowed now. {action.reason}")
+        else:
+            print(f"Asked for {action.grams:,} g. Approve it in Telegram within 15 minutes.")
+
+
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == "feed":
+        return ask_now(sys.argv[2])
     print(f"Managing devices every {CHECK_EVERY_SECONDS}s", flush=True)
     while True:
         try:
