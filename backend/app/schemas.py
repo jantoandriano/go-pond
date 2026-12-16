@@ -69,6 +69,34 @@ class HistoryOut(BaseModel):
     series: list[HistorySeries]
 
 
+class ActionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    trigger: Literal["alert", "emergency", "schedule"]
+    status: str
+    reason: str | None
+    grams: int | None
+    created_at: datetime
+    decided_by: str | None
+    started_at: datetime | None
+    ends_at: datetime | None
+    finished_at: datetime | None
+
+
+class LogEntryOut(ActionOut):
+    pond_id: int
+    pond_name: str
+    device: Literal["aerator", "feeder"]
+
+
+class DeviceOut(BaseModel):
+    pond_id: int
+    kind: Literal["aerator", "feeder"]
+    last_seen_at: datetime | None
+    active: ActionOut | None  # the action that is not finished yet
+
+
 class FeedOut(BaseModel):
     action_id: int
     grams: int

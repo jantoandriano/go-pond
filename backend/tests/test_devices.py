@@ -316,3 +316,20 @@ def test_confirming_twice_or_something_unknown_is_harmless(client):
     done = [a.id for a in log() if a.status == "done"]
     assert client.post(f"/device-actions/{done[0]}/done").json() == {"status": "done"}
     assert client.post("/device-actions/999999/done").status_code == 404
+
+
+def test_dashboard_gets_the_device_status_and_the_log(client):
+    open_alert("critical")
+    devices.manage_all(NOW)
+    client.post("/ponds/2/device-work")
+    aerator = next(
+        d for d in client.get("/devices").json() if (d["pond_id"], d["kind"]) == (2, "aerator")
+    )
+    assert aerator["active"]["status"] == "running"
+    assert aerator["last_seen_at"] is not None
+    [entry] = client.get("/device-actions").json()
+    assert (entry["pond_name"], entry["device"], entry["decided_by"]) == (
+        "Pond 2",
+        "aerator",
+        "Emergency rule",
+    )

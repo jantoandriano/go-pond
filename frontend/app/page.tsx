@@ -4,13 +4,17 @@ import {
   METRICS,
   SOURCES,
   type Alert,
+  type Device,
   type Explanation,
+  type LogEntry,
   type Pond,
   type Reading,
   type Source,
 } from "./api";
 import { AutoRefresh } from "./auto-refresh";
+import { DeviceLog, DeviceRows } from "./devices";
 import { ReplayCredit } from "./replay-credit";
+import { ago } from "./time";
 
 export const dynamic = "force-dynamic";
 
@@ -19,17 +23,6 @@ const STALE_AFTER_SECONDS: Record<Source, number> = { synthetic: 60, replay: 300
 
 // The replayed dataset has no usable pH or ammonia, so a missing value is not a sensor fault.
 const NOT_IN_REPLAY = ["ph", "ammonia_mg_l"];
-
-function ago(iso: string) {
-  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  const text =
-    seconds < 60
-      ? `${seconds}s ago`
-      : seconds < 3600
-        ? `${Math.floor(seconds / 60)} min ago`
-        : `${Math.floor(seconds / 3600)} h ago`;
-  return { seconds, text };
-}
 
 function age({ recorded_at, source }: Reading) {
   const { seconds, text } = ago(recorded_at);
@@ -101,7 +94,9 @@ function originalTime(iso: string) {
   });
 }
 
-function PondCard({ pond, alerts }: { pond: Pond; alerts: Alert[] }) {
+type CardProps = { pond: Pond; alerts: Alert[]; devices: Device[] };
+
+function PondCard({ pond, alerts, devices }: CardProps) {
   const { latest } = pond;
   const updated = latest && age(latest);
   return (
@@ -137,6 +132,7 @@ function PondCard({ pond, alerts }: { pond: Pond; alerts: Alert[] }) {
                 </div>
               );
             })}
+            <DeviceRows devices={devices} />
           </dl>
           <footer className={updated.stale ? "stale" : undefined}>
             {updated.stale ? "Out of date, last reading" : "Updated"} {updated.text}
@@ -153,9 +149,11 @@ function PondCard({ pond, alerts }: { pond: Pond; alerts: Alert[] }) {
 }
 
 export default async function Home() {
-  const [ponds, alerts] = await Promise.all([
+  const [ponds, alerts, devices, log] = await Promise.all([
     getJson<Pond[]>("/ponds"),
     getJson<Alert[]>("/alerts"),
+    getJson<Device[]>("/devices"),
+    getJson<LogEntry[]>("/device-actions"),
   ]);
   const over = alerts?.filter((alert) => alert.resolved_at) ?? [];
   return (
@@ -170,10 +168,12 @@ export default async function Home() {
                 key={pond.id}
                 pond={pond}
                 alerts={alerts?.filter((a) => a.pond_id === pond.id && !a.resolved_at) ?? []}
+                devices={devices?.filter((d) => d.pond_id === pond.id) ?? []}
               />
             ))}
           </div>
           {!alerts && <p role="alert">Can&apos;t load alerts. Retrying every 5 seconds.</p>}
+          {log && log.length > 0 && <DeviceLog entries={log} />}
           {over.length > 0 && (
             <section className="past">
               <h2>Past alerts, last 7 days</h2>

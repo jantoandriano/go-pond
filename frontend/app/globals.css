@@ -60,3 +60,4 @@ th, td { border-top: 1px solid var(--line); padding: 0.25rem 1rem 0.25rem 0; tex
 .alert details .ai-label { color: var(--warn); }
 .alert h3 { font-size: 0.875rem; margin-top: 0.75rem; }
 .alert ul, .alert ol { padding-left: 1.25rem; }
+td.wrap { white-space: normal; min-width: 14rem; }

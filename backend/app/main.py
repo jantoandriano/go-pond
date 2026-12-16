@@ -9,14 +9,17 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app import devices, wording
 from app.config import settings
 from app.db import get_session
-from app.models import METRICS, Alert, AlertExplanation, DeviceAction, Pond, Reading
+from app.models import METRICS, Alert, AlertExplanation, Device, DeviceAction, Pond, Reading
 from app.schemas import (
+    ActionOut,
     AlertOut,
     CauseOut,
+    DeviceOut,
     ExplanationOut,
     HistoryOut,
     HistoryPoint,
     HistorySeries,
+    LogEntryOut,
     PondOut,
     Range,
     ReadingIn,
@@ -220,4 +223,41 @@ def list_alerts(db: Db) -> list[AlertOut]:
             explanation=latest_explanation(a.explanations),
         )
         for a in alerts
+    ]
+
+
+@app.get("/devices")
+def list_devices(db: Db) -> list[DeviceOut]:
+    active = {
+        a.device_id: a
+        for a in db.scalars(select(DeviceAction).where(DeviceAction.finished_at.is_(None)))
+    }
+    return [
+        DeviceOut(
+            pond_id=d.pond_id,
+            kind=d.kind,
+            last_seen_at=d.last_seen_at,
+            active=ActionOut.model_validate(active[d.id]) if d.id in active else None,
+        )
+        for d in db.scalars(select(Device).order_by(Device.pond_id, Device.kind))
+    ]
+
+
+@app.get("/device-actions")
+def list_actions(db: Db) -> list[LogEntryOut]:
+    """What the devices did or were asked to do. The newest 30."""
+    actions = db.scalars(
+        select(DeviceAction)
+        .options(joinedload(DeviceAction.device).joinedload(Device.pond))
+        .order_by(DeviceAction.id.desc())
+        .limit(30)
+    )
+    return [
+        LogEntryOut(
+            **ActionOut.model_validate(a).model_dump(),
+            pond_id=a.device.pond_id,
+            pond_name=a.device.pond.name,
+            device=a.device.kind,
+        )
+        for a in actions
     ]

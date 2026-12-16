@@ -41,6 +41,38 @@ export type Alert = {
   explanation: Explanation | null;
 };
 
+export type DeviceKind = "aerator" | "feeder";
+
+export type Action = {
+  id: number;
+  trigger: "alert" | "emergency" | "schedule";
+  status:
+    | "asked"
+    | "refused"
+    | "expired"
+    | "blocked"
+    | "approved"
+    | "running"
+    | "done"
+    | "failed";
+  reason: string | null;
+  grams: number | null;
+  created_at: string;
+  decided_by: string | null;
+  started_at: string | null;
+  ends_at: string | null;
+  finished_at: string | null;
+};
+
+export type LogEntry = Action & { pond_id: number; pond_name: string; device: DeviceKind };
+
+export type Device = {
+  pond_id: number;
+  kind: DeviceKind;
+  last_seen_at: string | null;
+  active: Action | null;
+};
+
 export type HistoryPoint = Values<{ avg: number; min: number; max: number }> & { at: string };
 
 export type History = {
