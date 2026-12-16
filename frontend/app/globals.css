@@ -46,11 +46,17 @@ a { color: inherit; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { border-top: 1px solid var(--line); padding: 0.25rem 1rem 0.25rem 0; text-align: left; white-space: nowrap; }
 .alert { border-left: 4px solid var(--line); padding-left: 0.75rem; margin-bottom: 0.75rem; font-size: 0.875rem; }
-.alert strong { font-size: 1rem; }
+.alert > strong { font-size: 1rem; }
 .alert p { color: var(--muted); }
 .alert.warning { border-color: var(--warn); }
-.alert.warning strong { color: var(--warn); }
+.alert.warning > strong { color: var(--warn); }
 .alert.critical { border-color: var(--critical); }
-.alert.critical strong { color: var(--critical); }
+.alert.critical > strong { color: var(--critical); }
 .past { margin-top: 2rem; }
 .past h2 { font-size: 1.125rem; margin-bottom: 0.75rem; }
+.alert details { margin-top: 0.5rem; }
+.alert summary { cursor: pointer; text-decoration: underline; }
+.alert details p { color: var(--text); margin-top: 0.5rem; }
+.alert details .ai-label { color: var(--warn); }
+.alert h3 { font-size: 0.875rem; margin-top: 0.75rem; }
+.alert ul, .alert ol { padding-left: 1.25rem; }

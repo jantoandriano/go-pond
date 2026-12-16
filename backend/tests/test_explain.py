@@ -3,12 +3,14 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app import claude, explain
 from app.config import settings
 from app.db import engine
+from app.main import app
 from app.models import Alert, AlertExplanation, Reading, TelegramChat, TelegramMessage
 
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)
@@ -158,6 +160,22 @@ def test_daily_limit_stops_new_requests(monkeypatch):
     assert explain.explain_next(NOW)
     assert not explain.explain_next(NOW)
     assert explain.explain_next(NOW + timedelta(days=1)) is False  # by then the alert is old
+
+
+def test_api_shows_only_usable_explanations(monkeypatch):
+    client = TestClient(app)
+    alert_id = add_alert()
+    assert client.get("/alerts").json()[0]["explanation"] is None
+    explain.explain_next(NOW)
+    shown = client.get("/alerts").json()[0]["explanation"]
+    assert shown["label"] == "Example text, not from AI. No Claude API key is set."
+    assert shown["steps"][0]["name"] == "Check the fish"
+
+    # A failed newer one must not hide the older one.
+    change(alert_id, level="critical", level_since=NOW)
+    monkeypatch.setattr(claude, "ask", failing(claude.ClaudeError("key", False)))
+    explain.explain_next(NOW)
+    assert client.get("/alerts").json()[0]["explanation"] == shown
 
 
 @pytest.mark.parametrize("module", ["app.alerts", "app.telegram", "app.main"])

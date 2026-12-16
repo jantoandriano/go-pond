@@ -69,6 +69,25 @@ class HistoryOut(BaseModel):
     series: list[HistorySeries]
 
 
+class CauseOut(BaseModel):
+    name: str
+    confidence: Literal["low", "medium", "high"]
+    evidence: list[str]
+
+
+class StepOut(BaseModel):
+    name: str
+    reason: str
+
+
+class ExplanationOut(BaseModel):
+    label: str  # says that this comes from AI, or that it is only an example
+    summary: str
+    causes: list[CauseOut]
+    steps: list[StepOut]
+    questions: list[str]
+
+
 class AlertOut(BaseModel):
     id: int
     pond_id: int
@@ -80,3 +99,4 @@ class AlertOut(BaseModel):
     opened_at: datetime
     resolved_at: datetime | None
     acknowledged_by: str | None
+    explanation: ExplanationOut | None
