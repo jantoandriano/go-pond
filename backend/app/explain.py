@@ -1,4 +1,4 @@
-"""Adds Claude's explanation to open alerts. Alerts never wait for this process.
+"""Adds an AI explanation to open alerts. Alerts never wait for this process.
 
 python -m app.explain
 """
@@ -10,7 +10,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import claude, wording
+from app import ai, wording
 from app.alerts import queue_message
 from app.checks import Rejected, check
 from app.context import build_context
@@ -56,14 +56,14 @@ def explain_next(now: datetime) -> bool:
         alert_id, level = alert.id, alert.level
         facts = build_context(db, alert, now)
 
-    # The database is free while Claude is thinking.
+    # The database is free while the AI is thinking.
     status, reason, answer = "ok", None, None
     try:
-        answer = claude.ask(facts)
+        answer = ai.ask(facts)
         check(answer.explanation, facts)
     except Rejected as error:
         status, reason = "rejected", str(error)
-    except claude.ClaudeError as error:
+    except ai.AiError as error:
         status, reason = ("retry" if error.can_retry else "failed"), str(error)
 
     with Session(engine) as db, db.begin():
@@ -96,7 +96,8 @@ def explain_next(now: datetime) -> bool:
 
 
 def main() -> None:
-    mode = "Claude" if claude.settings.anthropic_api_key else "example text (no API key)"
+    name = ai.provider()
+    mode = "example text (no API key)" if name == wording.EXAMPLE else name
     print(f"Explaining alerts with {mode}", flush=True)
     while True:
         try:

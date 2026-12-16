@@ -81,7 +81,7 @@ class Alert(Base):
 
 
 class AlertExplanation(Base):
-    """Claude's explanation of one alert at one level. Failures are kept too, with the reason."""
+    """The AI explanation of one alert at one level. Failures are kept too, with the reason."""
 
     __tablename__ = "alert_explanations"
     __table_args__ = (UniqueConstraint("alert_id", "level"),)

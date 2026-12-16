@@ -1,7 +1,7 @@
-"""Collects the facts Claude may use to explain an alert.
+"""Collects the facts AI may use to explain an alert.
 
-Everything here comes from the database. What we don't know is listed too, so Claude does not
-have to guess. Simulated days last 10 minutes, so for them the time of day means nothing.
+Everything here comes from the database. What we don't know is listed too, so the AI does
+not have to guess. Simulated days last 10 minutes, so for them the time of day means nothing.
 """
 
 from datetime import datetime, timedelta

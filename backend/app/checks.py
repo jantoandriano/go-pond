@@ -1,13 +1,13 @@
 """Rejects an explanation that breaks our safety rules. Then the alert has no explanation.
 
-This can't tell whether Claude is right. It only stops invented numbers, treatments and steps
+This can't tell whether the AI is right. It only stops invented numbers, treatments and steps
 that don't fit the problem.
 """
 
 import json
 import re
 
-from app.claude import Explanation
+from app.ai import Explanation
 from app.models import Alert
 
 ALWAYS_ALLOWED = ["check_fish", "check_sensor", "measure_again", "ask_expert"]

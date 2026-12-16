@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
-from app import claude, explain
+from app import ai, explain
 from app.config import settings
 from app.db import engine
 from app.main import app
@@ -22,6 +22,7 @@ pytestmark = pytest.mark.usefixtures("clean")
 @pytest.fixture(autouse=True)
 def no_key(monkeypatch):
     monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
 
 
 @pytest.fixture
@@ -90,14 +91,14 @@ def test_each_level_is_explained_once(linked):
     assert not explain.explain_next(NOW)
     assert saved() == [("warning", "ok", 1), ("critical", "ok", 1)]
     assert len(messages()) == 2
-    assert "Example text, not from AI. No Claude API key is set." in messages()[0]
+    assert "Example text, not from AI. No API key is set." in messages()[0]
 
 
 def test_rejected_answer_is_saved_with_its_reason_but_not_sent(linked, monkeypatch):
     add_alert()
-    answer = claude.example({"alert": {"problem": "x"}})
+    answer = ai.example({"alert": {"problem": "x"}})
     answer.explanation.summary = "Add 5 kg of lime."
-    monkeypatch.setattr(claude, "ask", lambda facts: answer)
+    monkeypatch.setattr(ai, "ask", lambda facts: answer)
     explain.explain_next(NOW)
     assert saved() == [("warning", "rejected", 1)]
     assert messages() == []
@@ -106,7 +107,7 @@ def test_rejected_answer_is_saved_with_its_reason_but_not_sent(linked, monkeypat
 
 def test_outage_is_retried_three_times(linked, monkeypatch):
     add_alert()
-    monkeypatch.setattr(claude, "ask", failing(claude.ClaudeError("APIConnectionError", True)))
+    monkeypatch.setattr(ai, "ask", failing(ai.AiError("APIConnectionError", True)))
     assert explain.explain_next(NOW)
     assert not explain.explain_next(NOW + timedelta(seconds=30))
     assert explain.explain_next(NOW + timedelta(minutes=1))
@@ -118,7 +119,7 @@ def test_outage_is_retried_three_times(linked, monkeypatch):
 
 def test_wrong_key_is_not_retried(monkeypatch):
     add_alert()
-    monkeypatch.setattr(claude, "ask", failing(claude.ClaudeError("key", False)))
+    monkeypatch.setattr(ai, "ask", failing(ai.AiError("key", False)))
     explain.explain_next(NOW)
     assert saved() == [("warning", "failed", 1)]
 
@@ -134,14 +135,14 @@ def test_old_alert_that_just_became_critical_is_explained():
     assert explain.explain_next(NOW)
 
 
-def test_alert_that_ends_while_claude_is_thinking_sends_nothing(linked, monkeypatch):
+def test_alert_that_ends_while_ai_is_thinking_sends_nothing(linked, monkeypatch):
     alert_id = add_alert()
 
     def ask(facts):
         change(alert_id, resolved_at=NOW)
-        return claude.example(facts)
+        return ai.example(facts)
 
-    monkeypatch.setattr(claude, "ask", ask)
+    monkeypatch.setattr(ai, "ask", ask)
     explain.explain_next(NOW)
     assert messages() == []
 
@@ -168,17 +169,18 @@ def test_api_shows_only_usable_explanations(monkeypatch):
     assert client.get("/alerts").json()[0]["explanation"] is None
     explain.explain_next(NOW)
     shown = client.get("/alerts").json()[0]["explanation"]
-    assert shown["label"] == "Example text, not from AI. No Claude API key is set."
+    assert shown["label"] == "Example text, not from AI. No API key is set."
     assert shown["steps"][0]["name"] == "Check the fish"
 
     # A failed newer one must not hide the older one.
     change(alert_id, level="critical", level_since=NOW)
-    monkeypatch.setattr(claude, "ask", failing(claude.ClaudeError("key", False)))
+    monkeypatch.setattr(ai, "ask", failing(ai.AiError("key", False)))
     explain.explain_next(NOW)
     assert client.get("/alerts").json()[0]["explanation"] == shown
 
 
 @pytest.mark.parametrize("module", ["app.alerts", "app.telegram", "app.main"])
-def test_alerts_telegram_and_api_work_without_the_anthropic_package(module):
-    code = f"import sys; sys.modules['anthropic'] = None; import {module}"
+def test_alerts_telegram_and_api_work_without_the_ai_packages(module):
+    hide = "sys.modules['anthropic'] = sys.modules['google.genai'] = None"
+    code = f"import sys; {hide}; import {module}"
     subprocess.run([sys.executable, "-c", code], check=True, capture_output=True)

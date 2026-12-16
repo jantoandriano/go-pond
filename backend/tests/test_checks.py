@@ -1,7 +1,7 @@
 import pytest
 
+from app.ai import Explanation, example
 from app.checks import Rejected, allowed_steps, check
-from app.claude import Explanation, example
 from app.models import Alert
 
 FACTS = {

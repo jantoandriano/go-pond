@@ -1,6 +1,6 @@
 """Alert limits. Each one is cited in docs/THRESHOLDS.md. Never add a limit without a source.
 
-Claude never decides whether there is a problem. Only these rules do.
+AI never decides whether there is a problem. Only these rules do.
 """
 
 from typing import Literal, NamedTuple

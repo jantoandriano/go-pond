@@ -1,4 +1,4 @@
-"""Checks the test set itself. It never calls Claude."""
+"""Checks the test set itself. It never calls an AI."""
 
 from typing import get_args
 
@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.claude import Category, example
+from app.ai import Category, example
 from app.db import engine
 from app.models import Alert, Pond, Reading
 from app.rules import find_problems

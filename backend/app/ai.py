@@ -1,18 +1,26 @@
-"""Asks Claude to explain an alert. Claude never decides whether there is a problem.
+"""Asks Claude or Gemini to explain an alert. AI never decides whether there is a problem.
 
-Without an API key it returns an example, clearly marked, so the app can be tried for free.
+Both get the same instructions and facts, and must answer in the same format. Without an API key
+the app returns an example, clearly marked.
 """
 
 import json
 from typing import Literal
 
 import anthropic
+import httpx
+import httpx2
+from google import genai
+from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 from app.config import settings
 from app.wording import EXAMPLE
 
-MODEL = "claude-opus-5-5"
+CLAUDE_MODEL = "claude-opus-5-5"
+GEMINI_MODEL = "gemini-4-hydrogen"  # free of charge in December 2026
+TIMEOUT_SECONDS = 120  # the free Gemini service has taken over a minute
+MAX_TOKENS = 16000
 
 Action = Literal[
     "check_fish", "check_sensor", "measure_again", "run_aerator", "pause_feeding", "ask_expert"
@@ -53,7 +61,7 @@ class Explanation(BaseModel):
     questions: list[str]
 
 
-class ClaudeError(Exception):
+class AiError(Exception):
     """The message is safe to store and log."""
 
     def __init__(self, reason: str, can_retry: bool):
@@ -93,14 +101,30 @@ that it is not known instead of assuming it.
 Explain simulated data the way you would for a real pond."""
 
 
+def mask(words: object, key: str) -> str:
+    """The service's own words, for example that there is no credit left, without the key."""
+    return str(words or "").replace(key, "***")[:150]
+
+
+def provider() -> str:
+    """Which service is used: the one whose key is set. Claude goes first if both are."""
+    if settings.anthropic_api_key:
+        return "Claude"
+    return "Gemini" if settings.gemini_api_key else EXAMPLE
+
+
 def ask(facts: dict) -> Answer:
-    if not settings.anthropic_api_key:
-        return example(facts)
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=90)
+    ask_provider = {"Claude": ask_claude, "Gemini": ask_gemini, EXAMPLE: example}[provider()]
+    return ask_provider(facts)
+
+
+def ask_claude(facts: dict) -> Answer:
+    key = settings.anthropic_api_key
+    client = anthropic.Anthropic(api_key=key, timeout=TIMEOUT_SECONDS)
     try:
         response = client.beta.messages.parse(
-            model=MODEL,
-            max_tokens=16000,
+            model=CLAUDE_MODEL,
+            max_tokens=MAX_TOKENS,
             system=SYSTEM,
             messages=[{"role": "user", "content": json.dumps(facts, ensure_ascii=False)}],
             output_config={"effort": "medium"},
@@ -110,21 +134,15 @@ def ask(facts: dict) -> Answer:
             fallbacks="default",
         )
     except ValidationError:
-        raise ClaudeError("The answer did not have the expected format", False) from None
-    except anthropic.AuthenticationError:
-        raise ClaudeError("The API key was not accepted", False) from None
+        raise AiError("The answer did not have the expected format", False) from None
     except (anthropic.RateLimitError, anthropic.APIConnectionError) as error:
-        raise ClaudeError(type(error).__name__, True) from None
+        raise AiError(type(error).__name__, True) from None
     except anthropic.APIStatusError as error:
-        # The API's own words, for example that the account has no credit left.
         body = error.body if isinstance(error.body, dict) else {}
-        words = str((body.get("error") or {}).get("message", ""))
-        words = words.replace(settings.anthropic_api_key, "***")[:150]
-        raise ClaudeError(
-            f"API error {error.status_code}: {words}", error.status_code >= 500
-        ) from None
+        words = mask((body.get("error") or {}).get("message"), key)
+        raise AiError(f"Error {error.status_code}: {words}", error.status_code >= 500) from None
     if response.stop_reason != "end_turn" or response.parsed_output is None:
-        raise ClaudeError(f"No usable answer ({response.stop_reason})", False)
+        raise AiError(f"No usable answer ({response.stop_reason})", False)
     return Answer(
         model=response.model,
         explanation=response.parsed_output,
@@ -133,22 +151,55 @@ def ask(facts: dict) -> Answer:
     )
 
 
+def ask_gemini(facts: dict) -> Answer:
+    key = settings.gemini_api_key
+    options = types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000)
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM,
+        response_mime_type="application/json",
+        response_json_schema=Explanation.model_json_schema(),
+        max_output_tokens=MAX_TOKENS,
+    )
+    try:
+        response = genai.Client(api_key=key, http_options=options).models.generate_content(
+            model=GEMINI_MODEL, contents=json.dumps(facts, ensure_ascii=False), config=config
+        )
+    except errors.APIError as error:
+        can_retry = error.code == 429 or error.code >= 500
+        raise AiError(f"Error {error.code}: {mask(error.message, key)}", can_retry) from None
+    except (OSError, httpx2.HTTPError, httpx.HTTPError) as error:
+        raise AiError(type(error).__name__, True) from None
+
+    finish = response.candidates[0].finish_reason if response.candidates else None
+    if finish != types.FinishReason.STOP:
+        raise AiError(f"No usable answer ({finish.value if finish else 'blocked'})", False)
+    try:
+        explanation = Explanation.model_validate_json(response.text or "")
+    except ValidationError:
+        raise AiError("The answer did not have the expected format", False) from None
+    usage = response.usage_metadata
+    return Answer(
+        model=response.model_version or GEMINI_MODEL,
+        explanation=explanation,
+        input_tokens=usage.prompt_token_count or 0,
+        output_tokens=(usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+    )
+
+
 def example(facts: dict) -> Answer:
     return Answer(
         model=EXAMPLE,
         explanation=Explanation(
-            summary=f"Example text. {facts['alert']['problem']}. Claude's explanation goes here.",
+            summary=f"Example text. {facts['alert']['problem']}. The explanation goes here.",
             causes=[
                 Cause(
                     category="other",
                     name="Example cause",
                     confidence="low",
-                    evidence=[
-                        Evidence(measurement="Other", observation="Claude's evidence goes here.")
-                    ],
+                    evidence=[Evidence(measurement="Other", observation="The evidence goes here.")],
                 )
             ],
-            steps=[Step(action="check_fish", reason="Claude's reason goes here.")],
-            questions=["Claude's question for the farmer goes here."],
+            steps=[Step(action="check_fish", reason="The reason goes here.")],
+            questions=["A question for the farmer goes here."],
         ),
     )

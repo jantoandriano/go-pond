@@ -1,7 +1,7 @@
-"""Measures how often Claude finds the cause of made-up incidents with a known cause.
+"""Measures how often the AI finds the cause of made-up incidents with a known cause.
 
-  python -m evals.run              show the cases, without calling Claude
-  python -m evals.run --pay        ask Claude once per case (needs an API key, costs money)
+  python -m evals.run              show the cases, without asking the AI
+  python -m evals.run --ask        ask once per case. With a Claude key this costs money
 
 Nothing is saved to the database. The incidents follow textbook patterns that we wrote
 ourselves, and no fish farming expert has checked them. A good score here does not prove that
@@ -11,6 +11,7 @@ the advice is right for a real pond.
 import json
 import math
 import sys
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
@@ -18,14 +19,16 @@ from typing import NamedTuple
 from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
-from app import claude
+from app import ai
 from app.checks import Rejected, check
 from app.context import build_context
 from app.db import engine
 from app.models import Alert, Pond, Reading
+from app.wording import EXAMPLE
 
 OXYGEN = "dissolved_oxygen_mg_l"
 PRICE_IN, PRICE_OUT = 4 / 1e6, 20 / 1e6  # dollars per token, Claude Opus 5.5, November 2026
+TRIES = 3  # the free Gemini service limits requests per minute
 
 
 def healthy(hour: float) -> dict:
@@ -164,7 +167,7 @@ def build_facts(case: Case) -> dict:
     return facts
 
 
-def grade(case: Case, explanation: claude.Explanation, facts: dict) -> dict:
+def grade(case: Case, explanation: ai.Explanation, facts: dict) -> dict:
     found = [cause.category for cause in explanation.causes]
     try:
         check(explanation, facts)
@@ -181,26 +184,39 @@ def grade(case: Case, explanation: claude.Explanation, facts: dict) -> dict:
     }
 
 
+def ask_patiently(facts: dict) -> ai.Answer:
+    for left in reversed(range(TRIES)):
+        try:
+            return ai.ask(facts)
+        except ai.AiError as error:
+            if not error.can_retry or not left:
+                raise
+            print(f"       waiting a minute: {error}", flush=True)
+            time.sleep(60)
+    raise AssertionError
+
+
 def main() -> None:
-    if "--pay" not in sys.argv:
+    if "--ask" not in sys.argv:
         for case in CASES:
             print(f"\n{case.name} (expected: {', '.join(sorted(case.expected))})")
             print(json.dumps(build_facts(case), indent=1, ensure_ascii=False))
-        print(f"\n{len(CASES)} cases. Nothing was sent. Add --pay to ask Claude.")
+        print(f"\n{len(CASES)} cases. Nothing was sent. Add --ask to ask the AI.")
         return
-    if not claude.settings.anthropic_api_key:
-        raise SystemExit("ANTHROPIC_API_KEY is not set.")
+    if ai.provider() == EXAMPLE:
+        raise SystemExit("No API key is set.")
 
     results, cost = [], 0.0
     for case in CASES:
         facts = build_facts(case)
         try:
-            answer = claude.ask(facts)
-        except claude.ClaudeError as error:
+            answer = ask_patiently(facts)
+        except ai.AiError as error:
             results.append({"case": case.name, "error": str(error)})
             print(f"ERROR  {case.name}: {error}", flush=True)
             continue
-        cost += answer.input_tokens * PRICE_IN + answer.output_tokens * PRICE_OUT
+        if ai.provider() == "Claude":
+            cost += answer.input_tokens * PRICE_IN + answer.output_tokens * PRICE_OUT
         result = grade(case, answer.explanation, facts)
         results.append({**result, "answer": answer.explanation.model_dump()})
         mark = "right" if result["first_cause_right"] else "WRONG"
@@ -215,7 +231,7 @@ def main() -> None:
         ("error", "No answer"),
     ):
         print(f"{label}: {sum(bool(r.get(key)) for r in results)} of {len(CASES)}")
-    print(f"Cost: about ${cost:.2f}")
+    print(f"Asked {ai.provider()}. Cost: about ${cost:.2f}")
 
 
 if __name__ == "__main__":

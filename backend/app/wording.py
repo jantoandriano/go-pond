@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING, Literal
 from app.models import Alert
 
 if TYPE_CHECKING:
-    # The alert rules use this module and must not need the Anthropic package.
-    from app.claude import Explanation
+    # The alert rules use this module and must not need the AI packages.
+    from app.ai import Explanation
 
 EXAMPLE = "example"  # the model name of example text, used when there is no API key
 
@@ -71,8 +71,9 @@ STEP_NAMES = {
 
 def ai_label(model: str) -> str:
     if model == EXAMPLE:
-        return "Example text, not from AI. No Claude API key is set."
-    return "AI suggestion, not from a checked source."
+        return "Example text, not from AI. No API key is set."
+    name = "Gemini" if model.startswith("gemini") else "Claude"
+    return f"AI suggestion ({name}), not from a checked source."
 
 
 def explanation_message(alert: Alert, explanation: "Explanation", model: str) -> str:

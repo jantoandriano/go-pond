@@ -1,6 +1,6 @@
 """Checks every pond against the fixed rules and keeps one alert per incident.
 
-Runs as its own process, so alerts keep working when Telegram or Claude is not available:
+Runs as its own process, so alerts keep working when Telegram or the AI is not available:
 
   python -m app.alerts
 """
