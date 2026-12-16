@@ -36,6 +36,29 @@ Catfish also breathe air, so low oxygen is less urgent for them than for tilapia
 - **Catfish pH and ammonia:** Pond 4 does not measure them.
 - **High temperature for catfish:** our sources give a best range, not a harmful limit.
 
+## Devices
+
+These limits are in [`backend/app/device_rules.py`](../backend/app/device_rules.py). They are only
+for the tilapia in the simulated ponds.
+
+| Rule | Limit | Source |
+|---|---|---|
+| Start the aerator without asking | When the oxygen alert is critical | Keep ponds above 1 mg/L [1] |
+| Ask a person to start the aerator | When the oxygen alert is a warning | No extra growth above 2.0 to 2.5 mg/L [1] |
+| Longest aerator run | 60 minutes, then check again | **Our own choice, no source** |
+| No feeding | Oxygen below 3 mg/L | Stop feeding below 3.0 ppm [5] |
+| Smaller meal | Oxygen from 3 to 5 mg/L | Reduce feeding from 3.0 to 5.0 ppm [5]. It does not say by how much. Half is our own choice |
+| No feeding | Open ammonia alert | Reduce or stop feeding while ammonia stays high [5] |
+| Feed per day | 2% of the total fish weight | 1 to 2% for fish over 100 g in semi-intensive ponds [6] |
+| Meals per day | 2 | 2 for this size [6] |
+| Time between meals | 4 hours | 4 to 5 hours [5] |
+
+- Source 5 is about tanks with recirculated water, not ponds.
+- Some cells in source 6 are merged, so we may have misread the row for fish over 100 g. The 2% also
+  fits another FAO table for this size, which lists 1.5 to 4.1%
+  ([table 23](https://www.fao.org/fileadmin/user_upload/affris/img/Niletilapia_table/table_23.pdf)).
+- The number and weight of the fish in the simulated ponds are made up.
+
 ## Ammonia unit
 
 `ammonia_mg_l` means **un-ionized ammonia (NH3)**, because the limits use it. Many sensors and test
@@ -65,3 +88,9 @@ farming source.
    Table 3.II. [Page](https://www.fao.org/4/AC182E/AC182E03.htm)
 4. BSN (2024). RSNI3 6484-6:2024, *Ikan lele (Clarias sp.), Bagian 6: Pembesaran dengan teknologi
    bioflok*, Table 2. Draft. [PDF](https://bsn.go.id/uploads/attachment/rsni3_6484-6.pdf)
+5. North Central Regional Aquaculture Center (2003). *Feeding Tilapia in Intensive Recirculating
+   Systems.* Fact Sheet Series #114.
+   [PDF](https://extension.rwfm.tamu.edu/wp-content/uploads/sites/8/2013/09/NCRAC-Fact-Sheet-Series-No.-114-Feeding-Tilapia-in-Intensive-Recirculating-Systems.pdf)
+6. FAO. *Feeding table for tilapia using formulated feed under semi-intensive farming in pond*,
+   Table 24.
+   [PDF](https://www.fao.org/fileadmin/user_upload/affris/img/Niletilapia_table/table_24.pdf)
