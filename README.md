@@ -4,14 +4,14 @@ Fish pond monitoring with an AI assistant. Ponds send water readings, fixed rule
 alerts, and Claude explains what is probably happening and what to do, through a web
 dashboard and Telegram.
 
-> **Status: early.** Readings, history charts, alerts and Telegram messages work. Claude's
-> explanations and the photo check are planned: see [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: early.** Readings, history charts, alerts, Telegram messages and AI explanations work.
+> Simulated devices and the photo check are planned: see [docs/ROADMAP.md](docs/ROADMAP.md).
 > Ponds 1 to 3 are simulated. Pond 4 replays real readings from 2021. Nothing is live yet.
 
 ```
 simulator, replay (later: ESP32) --POST /readings--> FastAPI --> Postgres
                                                         |
-                              Next.js dashboard, alert rules, Telegram bot
+                              Next.js dashboard, alert rules, Telegram bot, Claude
 ```
 
 ## Run it
@@ -60,6 +60,31 @@ ends. Alerts keep working when Telegram is unavailable.
 
 Repeat steps 3 and 4 for each person. The bot ignores everyone else. To stop getting messages, block
 the bot.
+
+## AI explanations
+
+After an alert has been sent, Claude adds possible causes and what to do next. The fixed rules
+decide what is a problem, never Claude. If Claude fails, the alert is simply not explained.
+
+**The advice comes from Claude's general knowledge, not from checked sources, and every explanation
+says so.** Our code reduces the risk, but cannot tell whether the advice is right:
+
+- Claude only gets facts from the database, plus a list of what is not known.
+- Steps come from a short fixed list. An aerator is only suggested for low oxygen.
+- Explanations with numbers that are not in the facts, or with amounts, chemicals or medicine, are
+  thrown away.
+
+To use it, create an API key at https://platform.claude.com, put it in `.env` as
+`ANTHROPIC_API_KEY`, and run `docker compose up --detach explain`. It is billed separately from a
+Claude subscription, and at most 50 requests are made per day. Without a key you see example text.
+
+To see the ten test incidents with known causes:
+
+```
+docker compose exec explain python -m evals.run
+```
+
+Add `--pay` to ask Claude and get a score. **No score has been measured yet.**
 
 ## Test it
 

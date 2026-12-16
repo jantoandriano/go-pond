@@ -6,7 +6,7 @@
 - [x] **3. Alerts and Telegram:** rules per species with cited thresholds; one message per
       incident, then only if it worsens or recovers; Acknowledge / Snooze / Show 24h buttons;
       link Telegram with a one-time code and ignore unlinked users
-- [ ] **4. Claude explanations:** likely cause and suggested action for each alert; mock mode
+- [x] **4. Claude explanations:** likely cause and suggested action for each alert; mock mode
       without an API key; the basic alert still goes out if Claude fails
 - [ ] **5. Simulated devices:** one aerator and one feeder that affect the simulated pond;
       Telegram approval, limits and an action log
@@ -19,7 +19,7 @@
   - Explanations: did Claude find the cause of each injected incident?
   - Chat: do its numbers match the database?
 
-Later: real hardware (ESP32, one temperature sensor, one relay) and Bahasa Indonesia.
+Later: real hardware (ESP32, one temperature sensor, one relay), Bahasa Indonesia, and WhatsApp.
 
 ## Decisions
 
@@ -36,8 +36,14 @@ Later: real hardware (ESP32, one temperature sensor, one relay) and Bahasa Indon
 | Rules use the median of the last 10 minutes | Short spikes and sensor noise don't raise alerts | An alert comes a few minutes later |
 | Rules and the Telegram bot are separate processes | A Telegram failure can't stop the rules | Two more containers |
 | Linking codes come from a command, not the dashboard | The dashboard has no login, so anyone could link themselves | Less convenient |
+| Claude uses its own knowledge for now | Faster to build | Common but wrong advice is possible, so each explanation says it is unchecked |
+| Claude picks steps from a fixed list, without amounts | A wrong dose or feeding rate can kill fish | Less specific advice |
 
 ## Open questions
+- A library of causes and actions from checked sources, for Claude to choose from. Sources can
+  contradict common advice: [SRAC 4603](https://thefishsite.com/articles/managing-ammonia-in-fish-ponds)
+  says aerating or flushing a pond does little against ammonia
+- How often Claude finds the right cause: `evals/run.py` has not been run with the real API yet
 - Sources for tilapia and catfish feeding rates
 - A final, published source for catfish limits: one of the current ones is a draft standard
 - A dataset with usable ammonia readings
