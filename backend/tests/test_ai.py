@@ -1,4 +1,6 @@
+import http.server
 import json
+import threading
 
 import anthropic
 import httpx2
@@ -182,3 +184,38 @@ def test_claude_is_used_when_both_keys_are_set(api, monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "g-SECRET")
     assert ai.provider() == "Claude"
     assert ai.ask(FACTS).model == "claude-opus-5-5"
+
+
+def test_gemini_over_a_real_connection(monkeypatch):
+    """The fake server above replaces the connection, so it can't show problems with it."""
+
+    class Server(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            part = {"content": {"parts": [{"text": json.dumps(GOOD)}]}, "finishReason": "STOP"}
+            body = json.dumps({"candidates": [part], "usageMetadata": {}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setattr(settings, "gemini_api_key", "x")
+    real = genai.Client
+
+    def local_client(api_key, http_options):
+        http_options.base_url = f"http://127.0.0.1:{server.server_port}"
+        return real(api_key=api_key, http_options=http_options)
+
+    monkeypatch.setattr(genai, "Client", local_client)
+    try:
+        assert ai.ask(FACTS).explanation.summary == "Oxygen is low."
+    finally:
+        server.shutdown()
+        server.server_close()

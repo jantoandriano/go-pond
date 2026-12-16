@@ -65,6 +65,10 @@ def explain_next(now: datetime) -> bool:
         status, reason = "rejected", str(error)
     except ai.AiError as error:
         status, reason = ("retry" if error.can_retry else "failed"), str(error)
+    except Exception as error:
+        # A bug here must not stop the service, or no later alert would be explained.
+        status, reason = "failed", f"Unexpected error: {type(error).__name__}"
+        answer = None
 
     with Session(engine) as db, db.begin():
         alert = db.get_one(Alert, alert_id)

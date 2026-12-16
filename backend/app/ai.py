@@ -159,8 +159,10 @@ def ask_gemini(facts: dict) -> Answer:
         response_json_schema=Explanation.model_json_schema(),
         max_output_tokens=MAX_TOKENS,
     )
+    # Keep the client in a variable: it closes the connection when Python cleans it up.
+    client = genai.Client(api_key=key, http_options=options)
     try:
-        response = genai.Client(api_key=key, http_options=options).models.generate_content(
+        response = client.models.generate_content(
             model=GEMINI_MODEL, contents=json.dumps(facts, ensure_ascii=False), config=config
         )
     except errors.APIError as error:

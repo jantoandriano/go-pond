@@ -124,6 +124,14 @@ def test_wrong_key_is_not_retried(monkeypatch):
     assert saved() == [("warning", "failed", 1)]
 
 
+def test_unexpected_error_is_saved_and_does_not_stop_the_service(linked, monkeypatch):
+    add_alert()
+    monkeypatch.setattr(ai, "ask", failing(RuntimeError("a bug")))
+    assert explain.explain_next(NOW)
+    assert saved() == [("warning", "failed", 1)]
+    assert messages() == []
+
+
 def test_old_and_finished_alerts_are_skipped():
     add_alert(since=NOW - timedelta(hours=2))
     add_alert(metric="ph", resolved_at=NOW)
