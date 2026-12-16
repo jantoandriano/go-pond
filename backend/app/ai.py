@@ -17,7 +17,8 @@ from app.config import settings
 from app.wording import EXAMPLE
 
 CLAUDE_MODEL = "claude-opus-5-5"
-GEMINI_MODEL = "gemini-4-hydrogen"  # free of charge in December 2026
+# Free of charge in December 2026. The second is used when the first is overloaded.
+GEMINI_MODELS = ("gemini-4-hydrogen", "gemini-3.8-flash")
 TIMEOUT_SECONDS = 120  # the free Gemini service has taken over a minute
 MAX_TOKENS = 16000
 
@@ -85,17 +86,20 @@ You get facts as JSON. They are all you know about this pond.
 
 - summary: one or two sentences on what is happening.
 - causes: one to three possible causes, most likely first. Back each one with evidence from the \
-facts. Use "high" confidence only when the facts clearly point to one cause. Many problems look \
-alike in these numbers, so "low" is often the honest answer. Consider a faulty sensor when a \
-value jumps suddenly or other measurements do not fit.
-- steps: one to four steps, most urgent first, chosen only from allowed_steps. Say why in the \
-reason.
+facts. Evidence is something in the facts that points to this cause. Something that is not \
+known, or looks normal, is only evidence if you can say why it points there. Leave out a cause \
+if you have no real evidence for it; one good cause is better than three weak ones. Use "high" \
+confidence only when the facts clearly point to one cause. Many problems look alike in these \
+numbers, so "low" is often the honest answer. Consider a faulty sensor when a value jumps \
+suddenly or other measurements do not fit.
+- steps: one to four steps, most urgent first, chosen only from allowed_steps. Only give steps \
+that help with this alert. Say why in one short sentence.
 - questions: one or two things the farmer can look at that would tell the causes apart.
 
 Every number you write must appear in the facts. Do not calculate new ones, and do not give \
 amounts, doses, rates or target values, because a wrong one can kill fish. For the same reason, \
-never suggest chemicals, medicine or other treatments. If something in not_known matters, say \
-that it is not known instead of assuming it.
+never suggest chemicals, medicine or other treatments. Never assume something in not_known. If \
+it matters, ask about it in questions.
 
 Explain simulated data the way you would for a real pond."""
 
@@ -151,6 +155,17 @@ def ask_claude(facts: dict) -> Answer:
 
 
 def ask_gemini(facts: dict) -> Answer:
+    for model in GEMINI_MODELS[:-1]:
+        try:
+            return ask_gemini_model(facts, model)
+        except AiError as error:
+            if not error.can_retry:
+                raise
+            print(f"{model} is not available: {error}", flush=True)
+    return ask_gemini_model(facts, GEMINI_MODELS[-1])
+
+
+def ask_gemini_model(facts: dict, model: str) -> Answer:
     key = settings.gemini_api_key
     options = types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000)
     config = types.GenerateContentConfig(
@@ -163,7 +178,7 @@ def ask_gemini(facts: dict) -> Answer:
     client = genai.Client(api_key=key, http_options=options)
     try:
         response = client.models.generate_content(
-            model=GEMINI_MODEL, contents=json.dumps(facts, ensure_ascii=False), config=config
+            model=model, contents=json.dumps(facts, ensure_ascii=False), config=config
         )
     except errors.APIError as error:
         can_retry = error.code == 429 or error.code >= 500
@@ -180,7 +195,7 @@ def ask_gemini(facts: dict) -> Answer:
         raise AiError("The answer did not have the expected format", False) from None
     usage = response.usage_metadata
     return Answer(
-        model=response.model_version or GEMINI_MODEL,
+        model=response.model_version or model,
         explanation=explanation,
         input_tokens=usage.prompt_token_count or 0,
         output_tokens=(usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),

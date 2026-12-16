@@ -10,6 +10,7 @@ the advice is right for a real pond.
 
 import json
 import math
+import random
 import sys
 import time
 from collections.abc import Callable
@@ -40,6 +41,25 @@ def healthy(hour: float) -> dict:
         OXYGEN: 6 + 1.8 * cycle,
         "ammonia_mg_l": 0.03,
         "turbidity_ntu": 35,
+    }
+
+
+NOISE = {
+    "temperature_c": 0.1,
+    "ph": 0.03,
+    OXYGEN: 0.15,
+    "ammonia_mg_l": 0.003,
+    "turbidity_ntu": 1.5,
+}
+
+
+def add_noise(values: dict, rng: random.Random, broken: str | None) -> dict:
+    """Real sensors are never perfectly steady. A broken one stays flat."""
+    return {
+        name: value
+        if value is None or name == broken
+        else max(0, value + rng.gauss(0, NOISE[name]))
+        for name, value in values.items()
     }
 
 
@@ -151,10 +171,13 @@ def build_facts(case: Case) -> dict:
         db.add(pond)
         db.flush()
         rows = []
+        rng = random.Random(case.name)  # the same noise in every run
+        stuck = case.alert["metric"] if case.expected == {"sensor_fault"} else None
         for minutes in range(1, 24 * 60, 5):
             ago = minutes / 60
             values = case.change(ago, healthy(case.hour - ago))
             if values is not None:
+                values = add_noise(values, rng, stuck if ago < 0.4 else None)
                 at = now - timedelta(minutes=minutes)
                 rows.append({"pond_id": pond.id, "source": "device", "recorded_at": at, **values})
         db.execute(insert(Reading), rows)

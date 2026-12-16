@@ -180,6 +180,27 @@ def test_gemini_failures_never_contain_the_key(gemini, change, can_retry):
     assert "SECRET" not in str(caught.value)
 
 
+def test_second_gemini_model_is_used_when_the_first_is_overloaded(gemini, monkeypatch):
+    real = ai.ask_gemini_model
+
+    def first_is_busy(facts, model):
+        if model == ai.GEMINI_MODELS[0]:
+            raise ai.AiError("Error 503: high demand", True)
+        return real(facts, model)
+
+    monkeypatch.setattr(ai, "ask_gemini_model", first_is_busy)
+    ai.ask(FACTS)
+    [(url, _)] = gemini["requests"]
+    assert ai.GEMINI_MODELS[1] in url
+
+
+def test_second_gemini_model_is_not_tried_after_a_bad_request(gemini):
+    gemini["status"] = 400
+    with pytest.raises(ai.AiError):
+        ai.ask(FACTS)
+    assert len(gemini["requests"]) == 1
+
+
 def test_claude_is_used_when_both_keys_are_set(api, monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "g-SECRET")
     assert ai.provider() == "Claude"

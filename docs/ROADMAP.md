@@ -36,14 +36,16 @@ Later: real hardware (ESP32, one temperature sensor, one relay), Bahasa Indonesi
 | Rules use the median of the last 10 minutes | Short spikes and sensor noise don't raise alerts | An alert comes a few minutes later |
 | Rules and the Telegram bot are separate processes | A Telegram failure can't stop the rules | Two more containers |
 | Linking codes come from a command, not the dashboard | The dashboard has no login, so anyone could link themselves | Less convenient |
-| Claude uses its own knowledge for now | Faster to build | Common but wrong advice is possible, so each explanation says it is unchecked |
-| Claude picks steps from a fixed list, without amounts | A wrong dose or feeding rate can kill fish | Less specific advice |
+| Gemini as a free alternative to Claude | Anyone can try the app without paying | Two services to maintain, and Google may use free requests |
+| AI uses its own knowledge for now | Faster to build | Common but wrong advice is possible, so each explanation says it is unchecked |
+| AI picks steps from a fixed list, without amounts | A wrong dose or feeding rate can kill fish | Less specific advice |
 
 ## Open questions
-- A library of causes and actions from checked sources, for Claude to choose from. Sources can
+- A library of causes and actions from checked sources, for the AI to choose from. Sources can
   contradict common advice: [SRAC 4603](https://thefishsite.com/articles/managing-ammonia-in-fish-ponds)
   says aerating or flushing a pond does little against ammonia
-- How often Claude finds the right cause: `evals/run.py` has not been run with the real API yet
+- Harder test incidents, checked by a fish farming expert, and the same test with Claude. See the
+  [first results](../backend/evals/results/2026-12-16-gemini.md)
 - Sources for tilapia and catfish feeding rates
 - A final, published source for catfish limits: one of the current ones is a draft standard
 - A dataset with usable ammonia readings

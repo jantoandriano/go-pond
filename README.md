@@ -11,7 +11,7 @@ dashboard and Telegram.
 ```
 simulator, replay (later: ESP32) --POST /readings--> FastAPI --> Postgres
                                                         |
-                              Next.js dashboard, alert rules, Telegram bot, Claude
+                              Next.js dashboard, alert rules, Telegram bot, AI
 ```
 
 ## Run it
@@ -63,28 +63,35 @@ the bot.
 
 ## AI explanations
 
-After an alert has been sent, Claude adds possible causes and what to do next. The fixed rules
-decide what is a problem, never Claude. If Claude fails, the alert is simply not explained.
+After an alert has been sent, Claude or Gemini adds possible causes and what to do next. The fixed
+rules decide what is a problem, never the AI. If the AI fails, the alert is simply not explained.
 
-**The advice comes from Claude's general knowledge, not from checked sources, and every explanation
+**The advice comes from the AI's general knowledge, not from checked sources, and every explanation
 says so.** Our code reduces the risk, but cannot tell whether the advice is right:
 
-- Claude only gets facts from the database, plus a list of what is not known.
+- The AI only gets facts from the database, plus a list of what is not known.
 - Steps come from a short fixed list. An aerator is only suggested for low oxygen.
 - Explanations with numbers that are not in the facts, or with amounts, chemicals or medicine, are
   thrown away.
 
-To use it, create an API key at https://platform.claude.com, put it in `.env` as
-`ANTHROPIC_API_KEY`, and run `docker compose up --detach explain`. It is billed separately from a
-Claude subscription, and at most 50 requests are made per day. Without a key you see example text.
+To use it, put one key in `.env`, then run `docker compose up --detach explain`:
 
-To see the ten test incidents with known causes:
+| Service | Key | Cost |
+|---|---|---|
+| [Gemini](https://aistudio.google.com) | `GEMINI_API_KEY` | Has a free tier. Google may use what free users send to improve its products, so don't use it for a real farmer's data |
+| [Claude](https://platform.claude.com) | `ANTHROPIC_API_KEY` | Paid per request, separately from a Claude subscription. Not tested yet |
+
+If both are set, Claude is used. Without a key you see example text. At most 50 alerts are explained
+per day.
+
+In ten made-up incidents with a known cause, Gemini named the right cause first every time it
+answered: 8 of 10 in the first run, when the service was overloaded twice, and 10 of 10 in the
+second. The incidents are easy and no expert has checked them, so read
+[the results and their limits](backend/evals/results/2026-12-16-gemini.md). To run them yourself:
 
 ```
-docker compose exec explain python -m evals.run
+docker compose exec explain python -m evals.run --ask
 ```
-
-Add `--pay` to ask Claude and get a score. **No score has been measured yet.**
 
 ## Test it
 
