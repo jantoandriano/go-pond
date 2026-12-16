@@ -1,6 +1,16 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, func, text
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -55,6 +65,7 @@ class Alert(Base):
     metric: Mapped[str] = mapped_column(String(40))  # a reading column, or "all" when silent
     kind: Mapped[str] = mapped_column(String(10))  # low, high, missing or silent
     level: Mapped[str] = mapped_column(String(10))  # the worst level reached
+    level_since: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(20))  # source of the readings behind it
     value: Mapped[float | None]
     limit: Mapped[float | None]
@@ -66,6 +77,26 @@ class Alert(Base):
     snoozed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     pond: Mapped[Pond] = relationship()
+    explanations: Mapped[list["AlertExplanation"]] = relationship(order_by="AlertExplanation.id")
+
+
+class AlertExplanation(Base):
+    """The AI explanation of one alert at one level. Failures are kept too, with the reason."""
+
+    __tablename__ = "alert_explanations"
+    __table_args__ = (UniqueConstraint("alert_id", "level"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id"))
+    level: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10))  # ok, rejected, failed or retry
+    reason: Mapped[str | None] = mapped_column(String(200))  # why there is no explanation
+    attempts: Mapped[int]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    model: Mapped[str | None] = mapped_column(String(60))  # "example" without an API key
+    content: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
 
 
 class TelegramChat(Base):

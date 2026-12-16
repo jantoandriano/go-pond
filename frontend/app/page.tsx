@@ -1,5 +1,14 @@
 import Link from "next/link";
-import { getJson, METRICS, SOURCES, type Alert, type Pond, type Reading, type Source } from "./api";
+import {
+  getJson,
+  METRICS,
+  SOURCES,
+  type Alert,
+  type Explanation,
+  type Pond,
+  type Reading,
+  type Source,
+} from "./api";
 import { AutoRefresh } from "./auto-refresh";
 import { ReplayCredit } from "./replay-credit";
 
@@ -29,6 +38,43 @@ function age({ recorded_at, source }: Reading) {
 
 const LEVELS = { warning: "Warning", critical: "Critical" };
 
+function ExplanationText({ explanation }: { explanation: Explanation }) {
+  const { label, summary, causes, steps, questions } = explanation;
+  return (
+    <details>
+      <summary>Why, and what to do</summary>
+      <p className="ai-label">{label}</p>
+      <p>{summary}</p>
+      <h3>Possible causes</h3>
+      <ul>
+        {causes.map(({ name, confidence, evidence }) => (
+          <li key={name}>
+            {name} ({confidence} confidence). {evidence.join(" ")}
+          </li>
+        ))}
+      </ul>
+      <h3>What you can do</h3>
+      <ol>
+        {steps.map(({ name, reason }) => (
+          <li key={name}>
+            <strong>{name}.</strong> {reason}
+          </li>
+        ))}
+      </ol>
+      {questions.length > 0 && (
+        <>
+          <h3>To find out more</h3>
+          <ul>
+            {questions.map((question) => (
+              <li key={question}>{question}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </details>
+  );
+}
+
 function AlertLine({ alert }: { alert: Alert }) {
   return (
     <div className={alert.resolved_at ? "alert" : `alert ${alert.level}`}>
@@ -41,6 +87,7 @@ function AlertLine({ alert }: { alert: Alert }) {
         {alert.resolved_at && `, over ${ago(alert.resolved_at).text}`}
         {alert.acknowledged_by && `. Seen by ${alert.acknowledged_by}`}
       </p>
+      {alert.explanation && <ExplanationText explanation={alert.explanation} />}
     </div>
   );
 }

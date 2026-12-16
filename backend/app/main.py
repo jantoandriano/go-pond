@@ -4,14 +4,16 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from sqlalchemy import func, or_, select, text
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import wording
 from app.config import settings
 from app.db import get_session
-from app.models import METRICS, Alert, Pond, Reading
+from app.models import METRICS, Alert, AlertExplanation, Pond, Reading
 from app.schemas import (
     AlertOut,
+    CauseOut,
+    ExplanationOut,
     HistoryOut,
     HistoryPoint,
     HistorySeries,
@@ -19,6 +21,7 @@ from app.schemas import (
     Range,
     ReadingIn,
     ReadingOut,
+    StepOut,
 )
 
 app = FastAPI(title="go-pond")
@@ -145,13 +148,37 @@ def pond_history(
     )
 
 
+def latest_explanation(explanations: list[AlertExplanation]) -> ExplanationOut | None:
+    usable = [e for e in explanations if e.status == "ok"]
+    if not usable:
+        return None
+    content = usable[-1].content
+    return ExplanationOut(
+        label=wording.ai_label(usable[-1].model),
+        summary=content["summary"],
+        causes=[
+            CauseOut(
+                name=c["name"],
+                confidence=c["confidence"],
+                evidence=[e["observation"] for e in c["evidence"]],
+            )
+            for c in content["causes"]
+        ],
+        steps=[
+            StepOut(name=wording.STEP_NAMES[s["action"]], reason=s["reason"])
+            for s in content["steps"]
+        ],
+        questions=content["questions"],
+    )
+
+
 @app.get("/alerts")
 def list_alerts(db: Db) -> list[AlertOut]:
     """Every open alert, then those closed in the last 7 days. Newest first, at most 50."""
     week_ago = datetime.now(UTC) - timedelta(days=7)
     alerts = db.scalars(
         select(Alert)
-        .options(joinedload(Alert.pond))
+        .options(joinedload(Alert.pond), selectinload(Alert.explanations))
         .where(or_(Alert.resolved_at.is_(None), Alert.resolved_at >= week_ago))
         .order_by(Alert.resolved_at.is_not(None), Alert.opened_at.desc(), Alert.id.desc())
         .limit(50)
@@ -168,6 +195,7 @@ def list_alerts(db: Db) -> list[AlertOut]:
             opened_at=a.opened_at,
             resolved_at=a.resolved_at,
             acknowledged_by=a.acknowledged_by,
+            explanation=latest_explanation(a.explanations),
         )
         for a in alerts
     ]

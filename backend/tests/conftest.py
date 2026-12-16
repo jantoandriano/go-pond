@@ -27,9 +27,9 @@ def migrated():
 
 @pytest.fixture
 def clean():
-    tables = "readings, alerts, telegram_messages, telegram_chats, telegram_codes"
     with engine.begin() as conn:
-        conn.execute(text(f"truncate {tables}"))
+        # cascade also empties the explanations and messages that belong to the alerts
+        conn.execute(text("truncate readings, alerts, telegram_chats, telegram_codes cascade"))
 
 
 @pytest.fixture

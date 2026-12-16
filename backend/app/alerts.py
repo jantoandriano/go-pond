@@ -1,6 +1,6 @@
 """Checks every pond against the fixed rules and keeps one alert per incident.
 
-Runs as its own process, so alerts keep working when Telegram or Claude is not available:
+Runs as its own process, so alerts keep working when Telegram or the AI is not available:
 
   python -m app.alerts
 """
@@ -25,9 +25,8 @@ CHECK_EVERY_SECONDS = 30
 SILENT = ("all", "silent")
 
 
-def notify(db: Session, alert: Alert, event: str, now: datetime) -> None:
-    """Queues one message per linked person, saved together with the alert itself."""
-    db.flush()  # gives a new alert its id
+def queue_message(db: Session, alert: Alert, text: str, buttons: bool, now: datetime) -> None:
+    """Queues one message per linked person. Snoozed warnings are skipped."""
     snoozed = db.scalar(
         select(Alert.id)
         .where(
@@ -39,17 +38,22 @@ def notify(db: Session, alert: Alert, event: str, now: datetime) -> None:
     )
     if snoozed and alert.level != "critical":
         return
-    text = wording.message(alert, event)
     for chat_id in db.scalars(select(TelegramChat.id)):
         db.add(
             TelegramMessage(
                 chat_id=chat_id,
                 alert_id=alert.id,
                 text=text,
-                buttons=event != "over",
+                buttons=buttons,
                 created_at=now,
             )
         )
+
+
+def notify(db: Session, alert: Alert, event: str, now: datetime) -> None:
+    """Queues a message, saved together with the alert itself."""
+    db.flush()  # gives a new alert its id
+    queue_message(db, alert, wording.message(alert, event), event != "over", now)
 
 
 def check_pond(db: Session, pond: Pond, now: datetime, can_be_silent: bool = True) -> None:
@@ -108,6 +112,7 @@ def check_pond(db: Session, pond: Pond, now: datetime, can_be_silent: bool = Tru
             alert.ok_since = None
             if (alert.level, problem.level) == ("warning", "critical"):
                 alert.level, alert.value, alert.limit = problem
+                alert.level_since = now
                 notify(db, alert, "worse", now)
         elif key not in fine:
             alert.ok_since = None
@@ -122,6 +127,7 @@ def check_pond(db: Session, pond: Pond, now: datetime, can_be_silent: bool = Tru
             metric=metric,
             kind=kind,
             level=problem.level,
+            level_since=now,
             source=latest.source,
             value=problem.value,
             limit=problem.limit,
