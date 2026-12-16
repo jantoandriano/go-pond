@@ -60,6 +60,25 @@ def take_work(db: Session, pond_id: int, now: datetime) -> dict:
     return work
 
 
+def decide(db: Session, action_id: int, approved: bool, person: str, now: datetime) -> str:
+    """A linked person answers a request. Returns what to tell them."""
+    action = db.scalar(select(DeviceAction).where(DeviceAction.id == action_id).with_for_update())
+    if action is None:
+        return "This request does not exist."
+    if action.status != "asked":
+        by = f" by {action.decided_by}" if action.decided_by else ""
+        return f"Too late: this request is already {action.status}{by}."
+    if now - action.created_at >= REQUEST_EXPIRES:
+        finish(action, "expired", now, "Nobody answered in time.")
+        return "Too late: this request has expired."
+    action.decided_at, action.decided_by = now, person
+    if not approved:
+        finish(action, "refused", now)
+        return "Refused. Nothing will be started."
+    action.status = "approved"
+    return f"Approved. The {action.device.kind} starts within a few seconds."
+
+
 def low_oxygen_alert(db: Session, pond_id: int) -> Alert | None:
     return db.scalar(
         select(Alert).where(
