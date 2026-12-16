@@ -23,7 +23,13 @@ TIMEOUT_SECONDS = 120  # the free Gemini service has taken over a minute
 MAX_TOKENS = 16000
 
 Action = Literal[
-    "check_fish", "check_sensor", "measure_again", "run_aerator", "pause_feeding", "ask_expert"
+    "check_fish",
+    "check_sensor",
+    "measure_again",
+    "run_aerator",
+    "check_aerator",
+    "pause_feeding",
+    "ask_expert",
 ]
 Category = Literal[
     "normal_night_drop",
@@ -99,7 +105,8 @@ that help with this alert. Say why in one short sentence.
 Every number you write must appear in the facts. Do not calculate new ones, and do not give \
 amounts, doses, rates or target values, because a wrong one can kill fish. For the same reason, \
 never suggest chemicals, medicine or other treatments. Never assume something in not_known. If \
-it matters, ask about it in questions.
+it matters, ask about it in questions. If the aerator is already on or starting, do not tell the \
+farmer to start it. If oxygen stays low while it has been on for some time, say so.
 
 Explain simulated data the way you would for a real pond."""
 

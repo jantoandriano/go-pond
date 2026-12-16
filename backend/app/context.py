@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app import wording
 from app.checks import allowed_steps
 from app.config import settings
+from app.devices import aerator_state
 from app.models import METRICS, Alert, Reading
 from app.rules import LIMITS
 
@@ -21,10 +22,11 @@ SOURCE_NOTES = {
     "replay": "Real readings from 2021, replayed at their original time of day. Oxygen is noisy.",
     "device": "Live sensor.",
 }
+AERATOR_UNKNOWN = "whether an aerator is running"
 NOT_KNOWN = [
     "when and how much the fish were last fed",
     "how the fish are behaving",
-    "whether an aerator is running",
+    AERATOR_UNKNOWN,
     "the weather",
     "the number and size of the fish",
 ]
@@ -81,6 +83,13 @@ def build_context(db: Session, alert: Alert, now: datetime) -> dict:
         Alert.opened_at > now - timedelta(days=7),
         Alert.opened_at < alert.opened_at,
     )
+    aerator = aerator_state(db, alert.pond_id, now)
+    steps, not_known = allowed_steps(alert), NOT_KNOWN
+    if aerator:
+        not_known = [fact for fact in NOT_KNOWN if fact != AERATOR_UNKNOWN]
+        if aerator.on and "run_aerator" in steps:
+            # Already done, so the useful question is whether it really works.
+            steps = [s for s in steps if s != "run_aerator"] + ["check_aerator"]
     local_time = now.astimezone(ZoneInfo(settings.time_zone)).strftime("%H:%M")
     return {
         "alert": {
@@ -102,6 +111,7 @@ def build_context(db: Session, alert: Alert, now: datetime) -> dict:
             wording.title(a) for a in db.scalars(others.where(Alert.resolved_at.is_(None)))
         ],
         "times_this_happened_in_the_last_7_days": len(db.scalars(same_before).all()),
-        "not_known": NOT_KNOWN,
-        "allowed_steps": allowed_steps(alert),
+        "aerator": aerator.words if aerator else None,
+        "not_known": not_known,
+        "allowed_steps": steps,
     }

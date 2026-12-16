@@ -6,22 +6,26 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app import wording
+from app import devices, wording
 from app.config import settings
 from app.db import get_session
-from app.models import METRICS, Alert, AlertExplanation, Pond, Reading
+from app.models import METRICS, Alert, AlertExplanation, Device, DeviceAction, Pond, Reading
 from app.schemas import (
+    ActionOut,
     AlertOut,
     CauseOut,
+    DeviceOut,
     ExplanationOut,
     HistoryOut,
     HistoryPoint,
     HistorySeries,
+    LogEntryOut,
     PondOut,
     Range,
     ReadingIn,
     ReadingOut,
     StepOut,
+    WorkOut,
 )
 
 app = FastAPI(title="go-pond")
@@ -47,6 +51,27 @@ def create_reading(body: ReadingIn, db: Db) -> ReadingOut:
     db.add(reading)
     db.commit()
     return ReadingOut.model_validate(reading)
+
+
+@app.post("/ponds/{pond_id}/device-work", dependencies=[Depends(require_device_key)])
+def device_work(pond_id: int, db: Db) -> WorkOut:
+    """Devices call this every few seconds. It also shows that they are still there."""
+    if db.get(Pond, pond_id) is None:
+        raise HTTPException(404, "Pond not found")
+    work = devices.take_work(db, pond_id, datetime.now(UTC))
+    db.commit()
+    return WorkOut(**work)
+
+
+@app.post("/device-actions/{action_id}/done", dependencies=[Depends(require_device_key)])
+def action_done(action_id: int, db: Db) -> dict[str, str]:
+    """The feeder confirms a meal. Confirming twice is harmless."""
+    action = db.get(DeviceAction, action_id, with_for_update=True)
+    if action is None:
+        raise HTTPException(404, "Action not found")
+    devices.report_done(db, action, datetime.now(UTC))
+    db.commit()
+    return {"status": action.status}
 
 
 @app.get("/ponds")
@@ -198,4 +223,42 @@ def list_alerts(db: Db) -> list[AlertOut]:
             explanation=latest_explanation(a.explanations),
         )
         for a in alerts
+    ]
+
+
+@app.get("/devices")
+def list_devices(db: Db) -> list[DeviceOut]:
+    active = {
+        a.device_id: a
+        for a in db.scalars(select(DeviceAction).where(DeviceAction.finished_at.is_(None)))
+    }
+    return [
+        DeviceOut(
+            pond_id=d.pond_id,
+            kind=d.kind,
+            last_seen_at=d.last_seen_at,
+            active=ActionOut.model_validate(active[d.id]) if d.id in active else None,
+            by_hand_at=devices.by_hand_at(db, d, datetime.now(UTC)),
+        )
+        for d in db.scalars(select(Device).order_by(Device.pond_id, Device.kind))
+    ]
+
+
+@app.get("/device-actions")
+def list_actions(db: Db) -> list[LogEntryOut]:
+    """What the devices did or were asked to do. The newest 30."""
+    actions = db.scalars(
+        select(DeviceAction)
+        .options(joinedload(DeviceAction.device).joinedload(Device.pond))
+        .order_by(DeviceAction.id.desc())
+        .limit(30)
+    )
+    return [
+        LogEntryOut(
+            **ActionOut.model_validate(a).model_dump(),
+            pond_id=a.device.pond_id,
+            pond_name=a.device.pond.name,
+            device=a.device.kind,
+        )
+        for a in actions
     ]

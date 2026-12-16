@@ -24,6 +24,9 @@ class Pond(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80), unique=True)
     species: Mapped[str] = mapped_column(String(40))
+    # Only for ponds with a feeder. Made up for the simulated ponds.
+    fish_count: Mapped[int | None]
+    average_weight_g: Mapped[float | None]
 
 
 class Reading(Base):
@@ -99,6 +102,54 @@ class AlertExplanation(Base):
     output_tokens: Mapped[int]
 
 
+class Device(Base):
+    """An aerator or feeder. It asks for work itself, so it needs no public address."""
+
+    __tablename__ = "devices"
+    __table_args__ = (UniqueConstraint("pond_id", "kind"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pond_id: Mapped[int] = mapped_column(ForeignKey("ponds.id"))
+    kind: Mapped[str] = mapped_column(String(10))  # aerator or feeder
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    pond: Mapped[Pond] = relationship()
+
+
+class DeviceAction(Base):
+    """One thing a device was asked to do: who decided, when, and what happened.
+
+    asked -> refused, expired, blocked, by_hand or approved -> running -> done or failed
+    """
+
+    __tablename__ = "device_actions"
+    __table_args__ = (
+        # A device has at most one action that is not finished.
+        Index(
+            "ix_device_actions_one_active",
+            "device_id",
+            unique=True,
+            postgresql_where=text("finished_at is null"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"))
+    alert_id: Mapped[int | None] = mapped_column(ForeignKey("alerts.id"))
+    trigger: Mapped[str] = mapped_column(String(10))  # alert, emergency or schedule
+    status: Mapped[str] = mapped_column(String(10))
+    reason: Mapped[str | None] = mapped_column(String(200))  # why it was blocked or failed
+    grams: Mapped[int | None]  # feeder only
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(String(80))  # a person, or the emergency rule
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # aerator only
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    device: Mapped[Device] = relationship()
+
+
 class TelegramChat(Base):
     """A person who linked Telegram with a one-time code. Nobody else gets alerts."""
 
@@ -130,8 +181,11 @@ class TelegramMessage(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     chat_id: Mapped[int] = mapped_column(ForeignKey("telegram_chats.id", ondelete="CASCADE"))
-    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id"))
+    alert_id: Mapped[int | None] = mapped_column(ForeignKey("alerts.id"))
+    action_id: Mapped[int | None] = mapped_column(ForeignKey("device_actions.id"))
     text: Mapped[str]
     buttons: Mapped[bool]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    action: Mapped[DeviceAction | None] = relationship()

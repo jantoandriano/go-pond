@@ -6,10 +6,17 @@ import pytest
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
-from app import telegram
+from app import devices, telegram
 from app.config import settings
 from app.db import engine
-from app.models import Alert, Reading, TelegramChat, TelegramCode, TelegramMessage
+from app.models import (
+    Alert,
+    DeviceAction,
+    Reading,
+    TelegramChat,
+    TelegramCode,
+    TelegramMessage,
+)
 
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)
 FARMER = 1001
@@ -245,3 +252,66 @@ def test_buttons_do_nothing_for_strangers_and_bad_data():
     for data in ("ack:999", "ack:", "delete:1", f"ack:{alert_id}; x", ""):
         assert press(data) == []
     assert get_alert(alert_id).acknowledged_at is None
+
+
+@pytest.fixture
+def request_id():
+    """An open request to start the aerator in Pond 2, sent to two linked people."""
+    link()
+    link(2002)
+    open_alert()
+    devices.manage_all(NOW)
+    with Session(engine) as db:
+        return db.scalars(select(DeviceAction.id)).one()
+
+
+def get_action(action_id):
+    with Session(engine) as db:
+        return db.get_one(DeviceAction, action_id)
+
+
+def test_request_has_three_buttons(sent, request_id):
+    telegram.send_queued(NOW)
+    [row] = sent[0][1]["reply_markup"]["inline_keyboard"]
+    assert [(b["text"], b["callback_data"]) for b in row] == [
+        ("Approve", f"approve:{request_id}"),
+        ("Refuse", f"refuse:{request_id}"),
+        ("Already on", f"by_hand:{request_id}"),
+    ]
+
+
+def test_first_answer_counts(request_id):
+    [(_, popup), (method, reply)] = press(f"approve:{request_id}")
+    assert method == "sendMessage"
+    assert popup["text"] == reply["text"] == "Approved. The aerator starts within a few seconds."
+    _, (_, late) = press(f"refuse:{request_id}", chat_id=2002)
+    assert late["text"] == "Too late: this request is already approved by Budi S."
+    action = get_action(request_id)
+    assert (action.status, action.decided_by, action.decided_at) == ("approved", "Budi S", NOW)
+
+
+def test_refused_request_starts_nothing(request_id):
+    press(f"refuse:{request_id}")
+    assert get_action(request_id).status == "refused"
+    with Session(engine) as db, db.begin():
+        assert devices.take_work(db, 2, NOW)["aerator_until"] is None
+
+
+def test_approval_after_15_minutes_is_too_late(request_id):
+    _, (_, reply) = press(f"approve:{request_id}", now=NOW + timedelta(minutes=15))
+    assert "expired" in reply["text"]
+    assert get_action(request_id).status == "expired"
+
+
+def test_stranger_cannot_approve(request_id):
+    assert press(f"approve:{request_id}", chat_id=666) == []
+    assert get_action(request_id).status == "asked"
+    _, (_, reply) = press("approve:999999")
+    assert reply["text"] == "This request does not exist."
+
+
+def test_already_on_is_noted(request_id):
+    _, (_, reply) = press(f"by_hand:{request_id}")
+    assert reply["text"].startswith("Noted: you switched the aerator on by hand.")
+    _, (_, late) = press(f"approve:{request_id}", chat_id=2002)
+    assert late["text"] == "Too late: this request is already answered with 'Already on' by Budi S."

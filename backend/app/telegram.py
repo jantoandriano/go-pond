@@ -21,7 +21,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import wording
+from app import devices, wording
 from app.config import settings
 from app.db import engine
 from app.models import METRICS, Alert, Reading, TelegramChat, TelegramCode, TelegramMessage
@@ -105,11 +105,17 @@ def handle_message(db: Session, message: dict, now: datetime) -> list[Action]:
     return [say(chat_id, text + ("\n".join(lines) or "none"))]
 
 
-def buttons(alert_id: int) -> dict:
-    row = [("Acknowledge", "ack"), ("Snooze 1h", "snooze"), ("Show 24h", "day")]
+def buttons(message: TelegramMessage) -> dict:
+    if message.action_id:
+        row, row_id = [("Approve", "approve"), ("Refuse", "refuse")], message.action_id
+        if message.action.device.kind == "aerator":
+            row.append(("Already on", "by_hand"))
+    else:
+        row = [("Acknowledge", "ack"), ("Snooze 1h", "snooze"), ("Show 24h", "day")]
+        row_id = message.alert_id
     return {
         "inline_keyboard": [
-            [{"text": label, "callback_data": f"{action}:{alert_id}"} for label, action in row]
+            [{"text": label, "callback_data": f"{name}:{row_id}"} for label, name in row]
         ]
     }
 
@@ -142,15 +148,24 @@ def day_summary(db: Session, alert: Alert, now: datetime) -> str:
 def handle_button(db: Session, query: dict, now: datetime) -> list[Action]:
     # Use the person who pressed, not the message: in a private chat both have the same id.
     chat = db.get(TelegramChat, query["from"]["id"])
-    match = re.fullmatch(r"(ack|snooze|day):(\d{1,9})", query.get("data", ""))
-    alert = db.get(Alert, int(match[2])) if chat and match else None
-    if alert is None:
+    match = re.fullmatch(
+        r"(ack|snooze|day|approve|refuse|by_hand):(\d{1,9})", query.get("data", "")
+    )
+    if chat is None or match is None:
         return []
 
     # Telegram shows a spinner on the button until it gets this answer.
     def answer(text: str) -> Action:
         return "answerCallbackQuery", {"callback_query_id": query["id"], "text": text}
 
+    if match[1] in ("approve", "refuse", "by_hand"):
+        text = devices.decide(db, int(match[2]), match[1], chat.name, now)
+        # Also as a message, because the short answer disappears after a moment.
+        return [answer(text), say(chat.id, text)]
+
+    alert = db.get(Alert, int(match[2]))
+    if alert is None:
+        return []
     if match[1] == "ack":
         if alert.acknowledged_at is None:
             alert.acknowledged_at, alert.acknowledged_by = now, chat.name
@@ -197,7 +212,7 @@ def send_queued(now: datetime) -> None:
                 text = f"Sent late: this is from {late} minutes ago.\n{text}"
             payload = {"chat_id": message.chat_id, "text": text}
             if message.buttons:
-                payload["reply_markup"] = buttons(message.alert_id)
+                payload["reply_markup"] = buttons(message)
             try:
                 call("sendMessage", payload)
                 message.sent_at = now

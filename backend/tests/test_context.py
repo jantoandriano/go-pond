@@ -2,12 +2,12 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import insert, update
 from sqlalchemy.orm import Session
 
 from app.context import build_context
 from app.db import engine
-from app.models import Alert, Reading
+from app.models import Alert, Device, Reading
 
 NOW = datetime(2026, 12, 15, 21, 30, tzinfo=UTC)  # 04:30 in Jakarta
 OXYGEN = "dissolved_oxygen_mg_l"
@@ -93,3 +93,32 @@ def test_counts_earlier_alerts_and_lists_other_open_ones():
     result = context()
     assert result["times_this_happened_in_the_last_7_days"] == 2
     assert result["other_open_alerts_in_this_pond"] == ["pH sensor sends no values"]
+
+
+def seen(minutes_ago=0):
+    at = NOW - timedelta(minutes=minutes_ago)
+    with Session(engine) as db, db.begin():
+        db.execute(update(Device).where(Device.pond_id == 1).values(last_seen_at=at))
+
+
+def test_aerator_is_unknown_when_it_is_offline():
+    result = context()
+    assert result["aerator"] is None
+    assert "whether an aerator is running" in result["not_known"]
+    assert "run_aerator" in result["allowed_steps"]
+
+
+def test_aerator_that_is_off_may_be_suggested():
+    seen()
+    result = context()
+    assert result["aerator"] == "off"
+    assert "whether an aerator is running" not in result["not_known"]
+    assert "run_aerator" in result["allowed_steps"]
+
+
+def test_aerator_that_is_on_is_not_suggested_again():
+    seen()
+    result = context(level="critical")
+    assert result["aerator"] == "the emergency rule is starting it now"
+    assert "run_aerator" not in result["allowed_steps"]
+    assert "check_aerator" in result["allowed_steps"]

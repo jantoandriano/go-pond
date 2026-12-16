@@ -4,8 +4,8 @@ Fish pond monitoring with an AI assistant. Ponds send water readings, fixed rule
 alerts, and Claude explains what is probably happening and what to do, through a web
 dashboard and Telegram.
 
-> **Status: early.** Readings, history charts, alerts, Telegram messages and AI explanations work.
-> Simulated devices and the photo check are planned: see [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: early.** Readings, history charts, alerts, Telegram messages, AI explanations and
+> simulated devices work. The photo check is planned: see [docs/ROADMAP.md](docs/ROADMAP.md).
 > Ponds 1 to 3 are simulated. Pond 4 replays real readings from 2021. Nothing is live yet.
 
 ```
@@ -37,10 +37,11 @@ To inject a problem:
 
 ```
 docker compose stop simulator
-docker compose run --rm simulator --incident oxygen_crash --pond 2
+docker compose run --rm simulator --incident oxygen_low --pond 2
 ```
 
-Incidents: `oxygen_crash`, `ammonia_spike`, `sensor_failure`. They build up over 5 minutes.
+Incidents: `oxygen_low`, `oxygen_crash`, `ammonia_spike`, `sensor_failure`. They build up over 5
+minutes.
 An alert appears on the dashboard about 10 minutes after you start one, because the rules ignore
 short spikes. To end it, press Ctrl+C and run `docker compose start simulator`. The alert closes
 after 10 to 20 minutes of normal readings.
@@ -60,6 +61,34 @@ ends. Alerts keep working when Telegram is unavailable.
 
 Repeat steps 3 and 4 for each person. The bot ignores everyone else. To stop getting messages, block
 the bot.
+
+## Devices
+
+Ponds 1 to 3 each have a **simulated** aerator and feeder. No hardware is involved, and how strongly
+they change the pond is a guess. They ask the API for work every few seconds, the way an ESP32 could
+later.
+
+| Situation | What happens |
+|---|---|
+| Oxygen warning (`oxygen_low`) | Telegram asks you to approve the aerator |
+| Oxygen critical (`oxygen_crash`) | A fixed rule starts the aerator at once and tells you |
+| 08:00 and 16:00 | Telegram asks you to approve a meal, if the limits allow it |
+
+- AI can't start anything. Only a linked person or the emergency rule can.
+- If you switched the aerator on yourself, press **Already on**. The app then notes it, doesn't ask
+  again for an hour, and tells the AI. The emergency rule still works. Without that button press, the
+  app can't know about a switch used by hand.
+- Code checks every limit, also after an approval. [docs/THRESHOLDS.md](docs/THRESHOLDS.md#devices)
+  gives the sources and says which limits are our own choice.
+- The dashboard shows each device and a log of who decided what. It has no buttons for them, because
+  it has no login.
+- Without Telegram nobody can approve, so only the emergency rule works.
+
+To ask for a meal without waiting for a mealtime (all limits still apply):
+
+```
+docker compose exec devices python -m app.devices feed 2
+```
 
 ## AI explanations
 
